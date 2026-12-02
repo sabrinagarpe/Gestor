@@ -17,6 +17,15 @@ interface StoredBio {
 let inProgress = false;
 export const isBiometricInProgress = () => inProgress;
 
+/** Petición de Face ID en curso, para poder cancelarla (cierra el diálogo del sistema) */
+let pending: AbortController | null = null;
+
+export function cancelBiometric(): void {
+  pending?.abort();
+  pending = null;
+  inProgress = false;
+}
+
 function toBase64Url(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let s = '';
@@ -112,10 +121,14 @@ export async function enableBiometric(): Promise<void> {
 export async function verifyBiometric(): Promise<boolean> {
   const stored = readStored();
   if (!stored) return false;
-  if (inProgress) return false;
+  // Solo una petición a la vez: si había otra colgada, se cancela
+  pending?.abort();
+  const controller = new AbortController();
+  pending = controller;
   inProgress = true;
   try {
     const cred = (await navigator.credentials.get({
+      signal: controller.signal,
       publicKey: {
         challenge: randomBytes(32),
         allowCredentials: [{ type: 'public-key', id: fromBase64Url(stored.credentialId), transports: ['internal'] }],
@@ -128,7 +141,10 @@ export async function verifyBiometric(): Promise<boolean> {
     const response = cred.response as AuthenticatorAssertionResponse;
     return userVerified(response.authenticatorData);
   } finally {
-    inProgress = false;
+    if (pending === controller) {
+      pending = null;
+      inProgress = false;
+    }
   }
 }
 
