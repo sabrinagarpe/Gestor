@@ -1,4 +1,6 @@
 import {
+  Bell,
+  BellRing,
   ChevronRight,
   Download,
   FileJson,
@@ -21,6 +23,7 @@ import {
   isBiometricAvailable,
   isBiometricEnabled,
 } from '../utils/biometric';
+import { disablePush, enablePush, getPushSupport, isPushEnabled, sendTestPush } from '../utils/push';
 import { Toggle } from './Toggle';
 import { CategoryForm } from './CategoryForm';
 import { CategoryIcon } from './CategoryIcon';
@@ -44,6 +47,41 @@ export function SettingsScreen({ onLock }: Props) {
   useEffect(() => {
     void isBiometricAvailable().then(setBioAvailable);
   }, []);
+
+  const pushSupport = getPushSupport();
+  const [pushOn, setPushOn] = useState(() => isPushEnabled());
+  const [pushBusy, setPushBusy] = useState(false);
+
+  const togglePush = async (next: boolean) => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      if (next) {
+        await enablePush(data);
+        setPushOn(true);
+        flash('Notificaciones activadas. Te avisaré la tarde antes de cada gasto fijo.');
+      } else {
+        await disablePush();
+        setPushOn(false);
+        flash('Notificaciones desactivadas.');
+      }
+    } catch (err) {
+      setPushOn(isPushEnabled());
+      flash((err as Error).message || 'No se pudieron activar las notificaciones.', false);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const testPush = async () => {
+    try {
+      await sendTestPush();
+      flash('Notificación de prueba enviada.');
+    } catch (err) {
+      setPushOn(isPushEnabled());
+      flash((err as Error).message, false);
+    }
+  };
 
   const toggleBiometric = async (next: boolean) => {
     if (!next) {
@@ -123,6 +161,47 @@ export function SettingsScreen({ onLock }: Props) {
           <span className="text-[17px]">Nueva categoría</span>
         </button>
       </div>
+
+      {/* Notificaciones */}
+      <h2 className="section-title">Notificaciones</h2>
+      <div className="card divide-y divide-ios-gray5 overflow-hidden">
+        <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ios-red text-white">
+            <Bell size={18} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] leading-tight">Avisar el día antes de un gasto fijo</span>
+            {pushSupport !== 'ok' && (
+              <span className="mt-0.5 block text-[12px] leading-tight text-ios-gray">
+                {pushSupport === 'needs-install'
+                  ? 'Abre la app desde el icono de la pantalla de inicio (iOS 16.4 o posterior)'
+                  : 'Este navegador no admite notificaciones'}
+              </span>
+            )}
+          </span>
+          <span className={pushBusy ? 'opacity-50' : ''}>
+            <Toggle
+              checked={pushOn}
+              onChange={(v) => {
+                if (pushSupport === 'ok' || !v) void togglePush(v);
+              }}
+              label="Avisar el día antes de un gasto fijo"
+            />
+          </span>
+        </div>
+        {pushOn && (
+          <SettingsRow
+            icon={<BellRing size={18} />}
+            color="#FF9500"
+            label="Enviar notificación de prueba"
+            onClick={() => void testPush()}
+          />
+        )}
+      </div>
+      <p className="px-4 pt-2 text-[13px] text-ios-gray">
+        El aviso llega la tarde anterior (entre las 19 y las 21 h). Para poder enviarlo, el nombre, importe y día de
+        cobro de tus gastos fijos se guardan en el servidor de la app; el resto de tus datos no sale del móvil.
+      </p>
 
       {/* Seguridad */}
       <h2 className="section-title">Seguridad</h2>

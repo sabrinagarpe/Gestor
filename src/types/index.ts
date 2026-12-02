@@ -55,4 +55,13 @@ export interface YearMonth {
   month: number;
 }
 
-export type TabId = 'summary' | 'calendar' | 'history' | 'settings';
+/** Datos mínimos de un gasto fijo que se envían al servidor de notificaciones */
+export interface PushScheduleItem {
+  name: string;
+  amount: number;
+  day: number;
+  month: number | null;
+  startMonth: string;
+}
+
+export type TabId ='summary' | 'calendar' | 'history' | 'settings';

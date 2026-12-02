@@ -6,12 +6,16 @@ import { SettingsScreen } from './components/SettingsScreen';
 import { SummaryScreen } from './components/SummaryScreen';
 import { TabBar } from './components/TabBar';
 import { TransactionForm } from './components/TransactionForm';
+import { useAppData } from './hooks/useAppData';
 import { useLock } from './hooks/useLock';
+import { usePushSync } from './hooks/usePushSync';
 import type { TabId, Transaction, YearMonth } from './types';
 import { currentYearMonth, sameYearMonth, todayISO, toISODate } from './utils/date';
 
 export default function App() {
   const { pinConfigured, locked, unlock, lock, markPinConfigured } = useLock();
+  const { data } = useAppData();
+  usePushSync(data);
   const [tab, setTab] = useState<TabId>('summary');
   const [month, setMonth] = useState<YearMonth>(() => currentYearMonth());
   const [formOpen, setFormOpen] = useState(false);

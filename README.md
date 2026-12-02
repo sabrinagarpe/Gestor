@@ -25,6 +25,28 @@ HTTPS, así que la prueba definitiva es tras desplegar en Vercel.)
    (Build command `npm run build`, Output directory `dist`).
 3. Abre la URL en Safari en el iPhone → botón Compartir → **Añadir a pantalla de inicio**.
 
+## Notificaciones de gastos fijos (opcional)
+
+La app avisa por notificación push la tarde anterior a cada gasto fijo (iOS 16.4+, con la app
+añadida a la pantalla de inicio). Lo hace la función `api/push.ts` + un cron diario de Vercel
+(`vercel.json`, 18:00 UTC). Para el aviso, el servidor guarda la suscripción y el nombre, importe y
+día de los gastos fijos; el resto de datos no sale del móvil.
+
+Configuración en Vercel (una sola vez):
+
+1. **Base de datos**: *Project → Storage → Create Database → Upstash for Redis* (plan gratuito) y
+   conéctala al proyecto. Crea las variables `KV_REST_API_URL` y `KV_REST_API_TOKEN`
+   (también valen `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`).
+2. **Variables**: *Settings → Environment Variables*, añade `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
+   y `CRON_SECRET`. Para generarlas:
+   ```bash
+   npx web-push generate-vapid-keys
+   node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+   ```
+   Opcional: `VAPID_SUBJECT` (`mailto:tu@email` o una URL `https://`).
+3. **Redeploy** del proyecto para que coja las variables.
+4. En el iPhone: Ajustes de la app → *Notificaciones* → activar y «Enviar notificación de prueba».
+
 ## Estructura
 
 ```
