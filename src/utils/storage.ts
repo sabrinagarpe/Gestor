@@ -1,0 +1,88 @@
+import type { AppData, Category, RecurringExpense, Transaction } from '../types';
+import { createDefaultData } from './defaults';
+
+const DATA_KEY = 'gestor.data.v1';
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
+const isStr = (x: unknown): x is string => typeof x === 'string';
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+
+function isCategory(x: unknown): x is Category {
+  return isObj(x) && isStr(x.id) && isStr(x.name) && isStr(x.icon) && isStr(x.color);
+}
+
+function isTransaction(x: unknown): x is Transaction {
+  return (
+    isObj(x) &&
+    isStr(x.id) &&
+    (x.type === 'expense' || x.type === 'income') &&
+    isNum(x.amount) &&
+    (x.categoryId === null || isStr(x.categoryId)) &&
+    isStr(x.date) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(x.date) &&
+    isStr(x.note)
+  );
+}
+
+function isRecurring(x: unknown): x is RecurringExpense {
+  return (
+    isObj(x) &&
+    isStr(x.id) &&
+    isStr(x.name) &&
+    isNum(x.amount) &&
+    isStr(x.categoryId) &&
+    (x.frequency === 'monthly' || x.frequency === 'yearly') &&
+    isNum(x.day) &&
+    (x.month === null || isNum(x.month)) &&
+    isStr(x.startMonth) &&
+    isObj(x.paidStatus)
+  );
+}
+
+/** Valida y normaliza datos externos (localStorage o archivo importado). */
+export function parseAppData(raw: unknown): AppData | null {
+  if (!isObj(raw)) return null;
+  const { categories, transactions, recurring } = raw;
+  if (!Array.isArray(categories) || !Array.isArray(transactions) || !Array.isArray(recurring)) return null;
+  if (!categories.every(isCategory) || !transactions.every(isTransaction) || !recurring.every(isRecurring)) {
+    return null;
+  }
+  if (categories.length === 0) return null;
+  return {
+    version: 1,
+    categories,
+    transactions: transactions.map((t) => ({ ...t, createdAt: isNum(t.createdAt) ? t.createdAt : Date.now() })),
+    recurring: recurring.map((r) => ({ ...r, createdAt: isNum(r.createdAt) ? r.createdAt : Date.now() })),
+  };
+}
+
+export function loadData(): AppData {
+  try {
+    const raw = localStorage.getItem(DATA_KEY);
+    if (!raw) return createDefaultData();
+    return parseAppData(JSON.parse(raw)) ?? createDefaultData();
+  } catch {
+    return createDefaultData();
+  }
+}
+
+export function saveData(data: AppData): void {
+  try {
+    localStorage.setItem(DATA_KEY, JSON.stringify(data));
+  } catch (err) {
+    console.error('No se pudieron guardar los datos', err);
+  }
+}
+
+export function clearData(): void {
+  localStorage.removeItem(DATA_KEY);
+}
+
+/** Pide a Safari que no borre el almacenamiento por inactividad (si lo soporta). */
+export async function requestPersistentStorage(): Promise<void> {
+  try {
+    if (navigator.storage?.persist) await navigator.storage.persist();
+  } catch {
+    /* sin soporte */
+  }
+}

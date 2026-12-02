@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --tabbar-h: 60px;
+}
+
+html,
+body {
+  background-color: #f2f2f7;
+  color: #1c1c1e;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+  overflow-x: hidden;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Evita el zoom automático de Safari: los campos nunca por debajo de 16px */
+input,
+select,
+textarea {
+  font-size: 16px !important;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Campo de importe grande (siempre > 16px, así que tampoco hace zoom) */
+input.input-amount {
+  font-size: 44px !important;
+}
+
+input[type='date'],
+input[type='month'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 44px;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_2px_10px_rgba(0,0,0,0.03)];
+  }
+  .field {
+    @apply w-full rounded-xl bg-white px-4 py-3 text-ios-label outline-none placeholder:text-ios-gray2 focus:ring-2 focus:ring-ios-blue/40;
+  }
+  .section-title {
+    @apply px-4 pb-2 pt-5 text-[13px] font-medium uppercase tracking-wide text-ios-gray;
+  }
+  .btn-primary {
+    @apply flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-ios-blue text-[17px] font-semibold text-white transition active:scale-[0.98] active:opacity-90 disabled:opacity-40;
+  }
+  .btn-danger {
+    @apply flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-[17px] font-semibold text-ios-red transition active:bg-ios-gray5;
+  }
+  .list-row {
+    @apply flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition active:bg-ios-gray6;
+  }
+}
+
+@layer utilities {
+  .pt-safe {
+    padding-top: var(--safe-top);
+  }
+  .pb-safe {
+    padding-bottom: var(--safe-bottom);
+  }
+  .pb-tabbar {
+    padding-bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 24px);
+  }
+  .pb-sheet {
+    padding-bottom: calc(var(--safe-bottom) + 24px);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-12px); }
+  40% { transform: translateX(10px); }
+  60% { transform: translateX(-8px); }
+  80% { transform: translateX(6px); }
+}
+.animate-shake {
+  animation: shake 0.42s ease-in-out;
+}
+
+@keyframes slide-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.animate-slide-up {
+  animation: slide-up 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-fade-in {
+  animation: fade-in 0.25s ease-out;
+}

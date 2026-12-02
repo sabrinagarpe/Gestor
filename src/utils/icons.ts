@@ -1,0 +1,80 @@
+import {
+  Baby,
+  BookOpen,
+  Briefcase,
+  Bus,
+  Car,
+  Coffee,
+  Dumbbell,
+  Fuel,
+  Gamepad2,
+  Gift,
+  GraduationCap,
+  HeartPulse,
+  Home,
+  Landmark,
+  Music,
+  PawPrint,
+  PiggyBank,
+  Plane,
+  Receipt,
+  Shield,
+  Shirt,
+  ShoppingBag,
+  ShoppingCart,
+  Smartphone,
+  Tag,
+  Tv,
+  Utensils,
+  Wifi,
+  Wrench,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
+
+export const ICONS: Record<string, LucideIcon> = {
+  home: Home,
+  zap: Zap,
+  cart: ShoppingCart,
+  utensils: Utensils,
+  car: Car,
+  bag: ShoppingBag,
+  health: HeartPulse,
+  tag: Tag,
+  wifi: Wifi,
+  phone: Smartphone,
+  tv: Tv,
+  receipt: Receipt,
+  shield: Shield,
+  bank: Landmark,
+  fuel: Fuel,
+  bus: Bus,
+  plane: Plane,
+  coffee: Coffee,
+  music: Music,
+  game: Gamepad2,
+  gym: Dumbbell,
+  education: GraduationCap,
+  book: BookOpen,
+  shirt: Shirt,
+  gift: Gift,
+  baby: Baby,
+  pet: PawPrint,
+  work: Briefcase,
+  savings: PiggyBank,
+  tools: Wrench,
+};
+
+export const ICON_NAMES = Object.keys(ICONS);
+
+export function getIcon(name: string): LucideIcon {
+  return ICONS[name] ?? Tag;
+}
+
+/** Colores vivos pero elegantes (paleta del sistema iOS y afines) */
+export const COLOR_PALETTE = [
+  '#5856D6', '#007AFF', '#32ADE6', '#30B0C7',
+  '#34C759', '#00A86B', '#A2845E', '#FFCC00',
+  '#FF9500', '#FF6B35', '#FF3B30', '#FF2D55',
+  '#E84393', '#AF52DE', '#8E8E93', '#3A3A3C',
+];

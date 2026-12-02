@@ -1,0 +1,233 @@
+import { CalendarClock, Check, Clock, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useAppData } from '../hooks/useAppData';
+import type { RecurringExpense, YearMonth } from '../types';
+import { dueDay, isManualStatus, isPaid, recurringForMonth } from '../utils/budget';
+import { daysInMonth, mondayIndex, MONTHS_SHORT, pad, sameYearMonth, currentYearMonth, WEEKDAYS_SHORT, ymKey } from '../utils/date';
+import { formatEUR } from '../utils/format';
+import { CategoryBadge } from './CategoryIcon';
+import { MonthSelector } from './MonthSelector';
+import { RecurringForm } from './RecurringForm';
+import { ScreenHeader } from './ScreenHeader';
+
+interface Props {
+  month: YearMonth;
+  onMonthChange: (ym: YearMonth) => void;
+}
+
+export function CalendarScreen({ month, onMonthChange }: Props) {
+  const { data, getCategory, setRecurringPaid } = useAppData();
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<RecurringExpense | null>(null);
+
+  const items = useMemo(() => recurringForMonth(data, month), [data, month]);
+  const key = ymKey(month);
+  const today = new Date();
+  const isCurrentMonth = sameYearMonth(month, currentYearMonth());
+
+  const byDay = useMemo(() => {
+    const map = new Map<number, RecurringExpense[]>();
+    for (const r of items) {
+      const d = dueDay(r, month);
+      map.set(d, [...(map.get(d) ?? []), r]);
+    }
+    return map;
+  }, [items, month]);
+
+  const total = items.reduce((s, r) => s + r.amount, 0);
+  const paid = items.filter((r) => isPaid(r, month, today)).reduce((s, r) => s + r.amount, 0);
+
+  const firstOffset = mondayIndex(new Date(month.year, month.month, 1));
+  const nDays = daysInMonth(month);
+  const cells: (number | null)[] = [
+    ...Array.from({ length: firstOffset }, () => null),
+    ...Array.from({ length: nDays }, (_, i) => i + 1),
+  ];
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  const visible = selectedDay ? items.filter((r) => dueDay(r, month) === selectedDay) : items;
+
+  const changeMonth = (ym: YearMonth) => {
+    setSelectedDay(null);
+    onMonthChange(ym);
+  };
+
+  const togglePaid = (r: RecurringExpense) => {
+    const current = isPaid(r, month, today);
+    setRecurringPaid(r.id, key, !current);
+  };
+
+  const openNew = () => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  return (
+    <div className="space-y-4">
+      <ScreenHeader
+        title="Gastos fijos"
+        right={
+          <button
+            onClick={openNew}
+            className="mb-1 flex h-10 items-center gap-1 rounded-full bg-ios-blue/10 px-3.5 text-[15px] font-semibold text-ios-blue"
+          >
+            <Plus size={18} strokeWidth={2.6} /> Añadir
+          </button>
+        }
+      />
+      <MonthSelector value={month} onChange={changeMonth} />
+
+      {/* Calendario */}
+      <section className="card p-3">
+        <div className="grid grid-cols-7 pb-1">
+          {WEEKDAYS_SHORT.map((d) => (
+            <span key={d} className="py-1 text-center text-[12px] font-semibold text-ios-gray">
+              {d}
+            </span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-y-1">
+          {cells.map((day, i) => {
+            if (day === null) return <span key={i} />;
+            const dayItems = byDay.get(day) ?? [];
+            const isToday = isCurrentMonth && day === today.getDate();
+            const isSelected = selectedDay === day;
+            return (
+              <button
+                key={i}
+                onClick={() => setSelectedDay(isSelected ? null : day)}
+                className="flex h-[50px] flex-col items-center justify-start gap-1 pt-1"
+                aria-label={`Día ${day}${dayItems.length ? `, ${dayItems.length} cobro(s)` : ''}`}
+              >
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full text-[16px] tabular ${
+                    isSelected
+                      ? 'bg-ios-label font-semibold text-white'
+                      : isToday
+                        ? 'bg-ios-blue font-semibold text-white'
+                        : dayItems.length
+                          ? 'font-semibold text-ios-label'
+                          : 'text-ios-label/80'
+                  }`}
+                >
+                  {day}
+                </span>
+                <span className="flex h-1.5 items-center gap-[3px]">
+                  {dayItems.slice(0, 3).map((r) => (
+                    <span
+                      key={r.id}
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: getCategory(r.categoryId)?.color ?? '#AEAEB2' }}
+                    />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Totales */}
+      <section className="grid grid-cols-3 gap-2">
+        <Stat label="Total fijos" value={formatEUR(total)} />
+        <Stat label="Pagado" value={formatEUR(paid)} color="text-ios-green" />
+        <Stat label="Pendiente" value={formatEUR(total - paid)} color="text-ios-orange" />
+      </section>
+
+      {/* Lista */}
+      <section>
+        <div className="flex items-center justify-between px-1 pb-2">
+          <h2 className="text-[13px] font-medium uppercase tracking-wide text-ios-gray">
+            {selectedDay ? `Cobros del día ${selectedDay}` : 'Cobros del mes'}
+          </h2>
+          {selectedDay && (
+            <button onClick={() => setSelectedDay(null)} className="text-[15px] text-ios-blue">
+              Ver todos
+            </button>
+          )}
+        </div>
+
+        {visible.length === 0 ? (
+          <div className="card flex flex-col items-center px-6 py-8 text-center">
+            <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-ios-orange/15 text-ios-orange">
+              <CalendarClock size={24} />
+            </span>
+            <p className="text-[15px] text-ios-gray">
+              {selectedDay ? 'No hay cobros programados este día.' : 'No hay gastos fijos programados para este mes.'}
+            </p>
+            {!selectedDay && (
+              <button onClick={openNew} className="mt-3 h-11 rounded-full bg-ios-blue/10 px-5 font-semibold text-ios-blue">
+                Añadir gasto recurrente
+              </button>
+            )}
+          </div>
+        ) : (
+          <ul className="card divide-y divide-ios-gray5 overflow-hidden">
+            {visible.map((r) => {
+              const cat = getCategory(r.categoryId);
+              const paidNow = isPaid(r, month, today);
+              const manual = isManualStatus(r, month);
+              const d = dueDay(r, month);
+              return (
+                <li key={r.id} className="flex items-center gap-3 px-4 py-3">
+                  <button
+                    onClick={() => {
+                      setEditing(r);
+                      setFormOpen(true);
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <span
+                      className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl leading-none"
+                      style={{ backgroundColor: `${cat?.color ?? '#8E8E93'}1F`, color: cat?.color ?? '#8E8E93' }}
+                    >
+                      <span className="text-[18px] font-bold tabular">{pad(d)}</span>
+                      <span className="text-[11px] font-medium">{MONTHS_SHORT[month.month]}</span>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-medium">{r.name}</span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <CategoryBadge category={cat} />
+                        <span className="text-[12px] text-ios-gray">{r.frequency === 'monthly' ? 'Mensual' : 'Anual'}</span>
+                      </span>
+                    </span>
+                  </button>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="tabular text-[16px] font-semibold">{formatEUR(r.amount)}</span>
+                    <button
+                      onClick={() => togglePaid(r)}
+                      title={manual ? 'Estado confirmado manualmente' : 'Estado automático según la fecha'}
+                      className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold ${
+                        paidNow ? 'bg-ios-green/15 text-[#248A3D]' : 'bg-ios-orange/15 text-[#C93400]'
+                      }`}
+                    >
+                      {paidNow ? <Check size={13} strokeWidth={3} /> : <Clock size={13} strokeWidth={2.6} />}
+                      {paidNow ? 'Pagado' : 'Pendiente'}
+                      {manual && <span className="ml-0.5 h-1 w-1 rounded-full bg-current" />}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="px-2 pt-2 text-[12px] leading-snug text-ios-gray">
+          El estado se calcula según la fecha de cobro. Toca la etiqueta para marcarlo manualmente como pagado o
+          pendiente.
+        </p>
+      </section>
+
+      <RecurringForm open={formOpen} onClose={() => setFormOpen(false)} editing={editing} viewMonth={month} />
+    </div>
+  );
+}
+
+function Stat({ label, value, color = 'text-ios-label' }: { label: string; value: string; color?: string }) {
+  return (
+    <div className="card px-3 py-2.5">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-ios-gray">{label}</p>
+      <p className={`tabular mt-0.5 truncate text-[15px] font-semibold ${color}`}>{value}</p>
+    </div>
+  );
+}

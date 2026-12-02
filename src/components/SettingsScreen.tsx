@@ -1,0 +1,174 @@
+import { ChevronRight, Download, FileJson, FileSpreadsheet, KeyRound, Lock, Plus, ShieldCheck, Upload } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { useAppData } from '../hooks/useAppData';
+import type { Category } from '../types';
+import { exportCSV, exportJSON, readBackupFile } from '../utils/backup';
+import { CategoryForm } from './CategoryForm';
+import { CategoryIcon } from './CategoryIcon';
+import { ChangePinSheet } from './ChangePinSheet';
+import { ScreenHeader } from './ScreenHeader';
+
+interface Props {
+  onLock: () => void;
+}
+
+export function SettingsScreen({ onLock }: Props) {
+  const { data, replaceAll } = useAppData();
+  const [categoryFormOpen, setCategoryFormOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const flash = (text: string, ok = true) => {
+    setMessage({ text, ok });
+    setTimeout(() => setMessage(null), 4000);
+  };
+
+  const usage = (id: string) =>
+    data.transactions.filter((t) => t.categoryId === id).length + data.recurring.filter((r) => r.categoryId === id).length;
+
+  const handleImport = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const imported = await readBackupFile(file);
+      const ok = window.confirm(
+        `Se restaurarán ${imported.transactions.length} movimientos, ${imported.recurring.length} gastos fijos y ${imported.categories.length} categorías.\n\nLos datos actuales de este dispositivo se SUSTITUIRÁN. ¿Continuar?`,
+      );
+      if (ok) {
+        replaceAll(imported);
+        flash('Copia de seguridad restaurada correctamente.');
+      }
+    } catch (err) {
+      flash((err as Error).message || 'No se pudo importar el archivo.', false);
+    } finally {
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+
+  return (
+    <div>
+      <ScreenHeader title="Ajustes" />
+
+      {/* Categorías */}
+      <h2 className="section-title">Categorías</h2>
+      <div className="card divide-y divide-ios-gray5 overflow-hidden">
+        {data.categories.map((c) => (
+          <button
+            key={c.id}
+            className="list-row"
+            onClick={() => {
+              setEditingCategory(c);
+              setCategoryFormOpen(true);
+            }}
+          >
+            <CategoryIcon icon={c.icon} color={c.color} size={32} />
+            <span className="min-w-0 flex-1 truncate text-[17px]">{c.name}</span>
+            <span className="text-[15px] text-ios-gray">{usage(c.id) || ''}</span>
+            <ChevronRight size={18} className="text-ios-gray2" />
+          </button>
+        ))}
+        <button
+          className="list-row text-ios-blue"
+          onClick={() => {
+            setEditingCategory(null);
+            setCategoryFormOpen(true);
+          }}
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ios-blue/10">
+            <Plus size={18} strokeWidth={2.6} />
+          </span>
+          <span className="text-[17px]">Nueva categoría</span>
+        </button>
+      </div>
+
+      {/* Seguridad */}
+      <h2 className="section-title">Seguridad</h2>
+      <div className="card divide-y divide-ios-gray5 overflow-hidden">
+        <SettingsRow icon={<KeyRound size={18} />} color="#8E8E93" label="Cambiar PIN" onClick={() => setPinOpen(true)} />
+        <SettingsRow icon={<Lock size={18} />} color="#5856D6" label="Bloquear ahora" onClick={onLock} />
+      </div>
+      <p className="px-4 pt-2 text-[13px] text-ios-gray">
+        La app se bloquea automáticamente cada vez que sales de ella. El PIN se guarda cifrado (hash) solo en este
+        dispositivo.
+      </p>
+
+      {/* Copia de seguridad */}
+      <h2 className="section-title">Copia de seguridad</h2>
+      <div className="card divide-y divide-ios-gray5 overflow-hidden">
+        <SettingsRow
+          icon={<FileJson size={18} />}
+          color="#007AFF"
+          label="Exportar copia completa (.json)"
+          trailing={<Download size={18} className="text-ios-gray2" />}
+          onClick={() => void exportJSON(data).catch(() => flash('No se pudo exportar.', false))}
+        />
+        <SettingsRow
+          icon={<FileSpreadsheet size={18} />}
+          color="#34C759"
+          label="Exportar movimientos (.csv / Excel)"
+          trailing={<Download size={18} className="text-ios-gray2" />}
+          onClick={() => void exportCSV(data).catch(() => flash('No se pudo exportar.', false))}
+        />
+        <SettingsRow
+          icon={<Upload size={18} />}
+          color="#FF9500"
+          label="Importar / restaurar (.json)"
+          onClick={() => fileInput.current?.click()}
+        />
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => void handleImport(e.target.files?.[0])}
+      />
+      {message && (
+        <p className={`px-4 pt-2 text-[14px] font-medium ${message.ok ? 'text-[#248A3D]' : 'text-ios-red'}`}>
+          {message.text}
+        </p>
+      )}
+      <p className="px-4 pt-2 text-[13px] text-ios-gray">
+        Guarda la copia .json en Archivos o iCloud Drive. Si cambias de móvil, instala la app y usa «Importar» para
+        recuperar todo (categorías, movimientos y gastos fijos).
+      </p>
+
+      <div className="mt-8 flex flex-col items-center gap-1 pb-2 text-center text-[12px] text-ios-gray">
+        <ShieldCheck size={20} className="text-ios-gray2" />
+        <p>Mis Gastos · v1.0</p>
+        <p>
+          {data.transactions.length} movimientos · {data.recurring.length} gastos fijos
+        </p>
+        <p>Todos los datos se guardan solo en este dispositivo y funcionan sin conexión.</p>
+      </div>
+
+      <CategoryForm open={categoryFormOpen} onClose={() => setCategoryFormOpen(false)} editing={editingCategory} />
+      <ChangePinSheet open={pinOpen} onClose={() => setPinOpen(false)} onChanged={() => flash('PIN actualizado.')} />
+    </div>
+  );
+}
+
+function SettingsRow({
+  icon,
+  color,
+  label,
+  onClick,
+  trailing,
+}: {
+  icon: ReactNode;
+  color: string;
+  label: string;
+  onClick: () => void;
+  trailing?: ReactNode;
+}) {
+  return (
+    <button className="list-row" onClick={onClick}>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: color }}>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 text-[17px]">{label}</span>
+      {trailing ?? <ChevronRight size={18} className="text-ios-gray2" />}
+    </button>
+  );
+}
