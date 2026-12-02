@@ -1,8 +1,27 @@
-import { ChevronRight, Download, FileJson, FileSpreadsheet, KeyRound, Lock, Plus, ShieldCheck, Upload } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import {
+  ChevronRight,
+  Download,
+  FileJson,
+  FileSpreadsheet,
+  KeyRound,
+  Lock,
+  Plus,
+  ScanFace,
+  ShieldCheck,
+  Upload,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { Category } from '../types';
 import { exportCSV, exportJSON, readBackupFile } from '../utils/backup';
+import {
+  biometricErrorMessage,
+  disableBiometric,
+  enableBiometric,
+  isBiometricAvailable,
+  isBiometricEnabled,
+} from '../utils/biometric';
+import { Toggle } from './Toggle';
 import { CategoryForm } from './CategoryForm';
 import { CategoryIcon } from './CategoryIcon';
 import { ChangePinSheet } from './ChangePinSheet';
@@ -19,6 +38,29 @@ export function SettingsScreen({ onLock }: Props) {
   const [pinOpen, setPinOpen] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [bioAvailable, setBioAvailable] = useState<boolean | null>(null);
+  const [bioOn, setBioOn] = useState(() => isBiometricEnabled());
+
+  useEffect(() => {
+    void isBiometricAvailable().then(setBioAvailable);
+  }, []);
+
+  const toggleBiometric = async (next: boolean) => {
+    if (!next) {
+      disableBiometric();
+      setBioOn(false);
+      flash('Desbloqueo con Face ID / Touch ID desactivado.');
+      return;
+    }
+    try {
+      await enableBiometric();
+      setBioOn(true);
+      flash('Face ID / Touch ID activado. La próxima vez podrás desbloquear con él.');
+    } catch (err) {
+      const msg = biometricErrorMessage(err);
+      if (msg) flash(msg, false);
+    }
+  };
 
   const flash = (text: string, ok = true) => {
     setMessage({ text, ok });
@@ -85,12 +127,32 @@ export function SettingsScreen({ onLock }: Props) {
       {/* Seguridad */}
       <h2 className="section-title">Seguridad</h2>
       <div className="card divide-y divide-ios-gray5 overflow-hidden">
+        <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ios-green text-white">
+            <ScanFace size={18} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px]">Face ID / Touch ID</span>
+            {bioAvailable === false && (
+              <span className="block text-[12px] leading-tight text-ios-gray">
+                No disponible aquí (requiere iPhone con biometría y la app por HTTPS)
+              </span>
+            )}
+          </span>
+          <Toggle
+            checked={bioOn}
+            onChange={(v) => {
+              if (bioAvailable || !v) void toggleBiometric(v);
+            }}
+            label="Desbloqueo con Face ID o Touch ID"
+          />
+        </div>
         <SettingsRow icon={<KeyRound size={18} />} color="#8E8E93" label="Cambiar PIN" onClick={() => setPinOpen(true)} />
         <SettingsRow icon={<Lock size={18} />} color="#5856D6" label="Bloquear ahora" onClick={onLock} />
       </div>
       <p className="px-4 pt-2 text-[13px] text-ios-gray">
         La app se bloquea automáticamente cada vez que sales de ella. El PIN se guarda cifrado (hash) solo en este
-        dispositivo.
+        dispositivo y siempre sirve como alternativa a Face ID / Touch ID.
       </p>
 
       {/* Copia de seguridad */}

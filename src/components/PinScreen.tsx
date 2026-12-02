@@ -1,5 +1,6 @@
-import { Lock } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Lock, ScanFace } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { biometricErrorMessage, disableBiometric, isBiometricEnabled, verifyBiometric } from '../utils/biometric';
 import { clearPin, savePin, verifyPin } from '../utils/pin';
 import { clearData } from '../utils/storage';
 import { PinPad } from './PinPad';
@@ -37,6 +38,34 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
   }, [lockedUntil]);
 
   const remaining = lockedUntil ? Math.max(0, Math.ceil((lockedUntil - now) / 1000)) : 0;
+
+  // ---- Face ID / Touch ID ----
+  const bioEnabled = mode === 'unlock' && isBiometricEnabled();
+  const [bioError, setBioError] = useState('');
+  const autoTried = useRef(false);
+
+  const tryBiometric = useCallback(async () => {
+    setBioError('');
+    try {
+      if (await verifyBiometric()) onUnlocked();
+    } catch (err) {
+      setBioError(biometricErrorMessage(err) ?? '');
+    }
+  }, [onUnlocked]);
+
+  // Intento automático una vez por bloqueo, en cuanto la app está visible.
+  // (Si iOS exige un toque previo, fallará en silencio y queda el botón.)
+  useEffect(() => {
+    if (!bioEnabled) return;
+    const attempt = () => {
+      if (autoTried.current || document.visibilityState !== 'visible') return;
+      autoTried.current = true;
+      void tryBiometric();
+    };
+    attempt();
+    document.addEventListener('visibilitychange', attempt);
+    return () => document.removeEventListener('visibilitychange', attempt);
+  }, [bioEnabled, tryBiometric]);
 
   const handleUnlock = (pin: string) => {
     if (verifyPin(pin)) {
@@ -77,6 +106,7 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
     if (!ok) return;
     clearData();
     clearPin();
+    disableBiometric();
     window.location.reload();
   };
 
@@ -115,8 +145,17 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
         disabled={lockedUntil !== null}
         tone="dark"
       />
+      {bioEnabled && (
+        <button
+          onClick={() => void tryBiometric()}
+          className="mt-6 flex h-12 items-center gap-2 rounded-full bg-white/20 px-5 text-[16px] font-semibold text-white active:bg-white/35"
+        >
+          <ScanFace size={22} /> Usar Face ID / Touch ID
+        </button>
+      )}
+      {bioError && <p className="mt-2 max-w-xs text-center text-[13px] text-white/85">{bioError}</p>}
       {mode === 'unlock' && (
-        <button onClick={handleForgot} className="mt-8 h-11 px-4 text-[15px] text-white/85">
+        <button onClick={handleForgot} className={`${bioEnabled ? 'mt-3' : 'mt-8'} h-11 px-4 text-[15px] text-white/85`}>
           ¿Has olvidado el PIN?
         </button>
       )}

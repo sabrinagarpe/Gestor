@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isBiometricInProgress } from '../utils/biometric';
 import { hasPin } from '../utils/pin';
 
 /**
@@ -10,10 +11,13 @@ export function useLock() {
   const [locked, setLocked] = useState(true);
 
   useEffect(() => {
+    // El diálogo de Face ID puede ocultar momentáneamente la página: no re-bloquear entonces
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') setLocked(true);
+      if (document.visibilityState === 'hidden' && !isBiometricInProgress()) setLocked(true);
     };
-    const onPageHide = () => setLocked(true);
+    const onPageHide = () => {
+      if (!isBiometricInProgress()) setLocked(true);
+    };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
     return () => {
