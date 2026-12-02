@@ -48,11 +48,16 @@ export function parseAppData(raw: unknown): AppData | null {
     return null;
   }
   if (categories.length === 0) return null;
+  const deleted: Record<string, number> = {};
+  if (isObj(raw.deleted)) {
+    for (const [id, ts] of Object.entries(raw.deleted)) if (isNum(ts)) deleted[id] = ts;
+  }
   return {
     version: 1,
     categories,
     transactions: transactions.map((t) => ({ ...t, createdAt: isNum(t.createdAt) ? t.createdAt : Date.now() })),
     recurring: recurring.map((r) => ({ ...r, createdAt: isNum(r.createdAt) ? r.createdAt : Date.now() })),
+    deleted,
   };
 }
 

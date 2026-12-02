@@ -47,6 +47,18 @@ Configuración en Vercel (una sola vez):
 3. **Redeploy** del proyecto para que coja las variables.
 4. En el iPhone: Ajustes de la app → *Notificaciones* → activar y «Enviar notificación de prueba».
 
+## Sincronización cifrada en la nube (opcional)
+
+Ajustes → *Sincronización en la nube*. Los datos siguen guardados en el móvil (la app funciona sin
+conexión) y además se sube una copia **cifrada en el dispositivo** a Upstash Redis mediante
+`api/sync.ts`. De la contraseña de sincronización se derivan (PBKDF2-SHA256, 600.000 iteraciones)
+el identificador de la copia, una clave de acceso (el servidor solo guarda su hash) y la clave
+AES-256-GCM, que nunca sale del dispositivo: el servidor no puede leer los datos. Si se olvida la
+contraseña, la copia de la nube no se puede recuperar.
+
+Los cambios de varios dispositivos se mezclan registro a registro (gana el cambio más reciente y los
+borrados se propagan). Usa la misma base de datos que las notificaciones; no necesita variables nuevas.
+
 ## Estructura
 
 ```

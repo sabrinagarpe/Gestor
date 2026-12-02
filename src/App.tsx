@@ -7,6 +7,7 @@ import { SummaryScreen } from './components/SummaryScreen';
 import { TabBar } from './components/TabBar';
 import { TransactionForm } from './components/TransactionForm';
 import { useAppData } from './hooks/useAppData';
+import { useCloudSync } from './hooks/useCloudSync';
 import { useLock } from './hooks/useLock';
 import { usePushSync } from './hooks/usePushSync';
 import type { TabId, Transaction, YearMonth } from './types';
@@ -33,6 +34,8 @@ export default function App() {
   }, [locked]);
 
   const showPin = !pinConfigured || locked;
+  // Sincronización con la nube (solo con la app desbloqueada)
+  useCloudSync(!showPin);
   const pinScreen = (
     <PinScreen
       mode={pinConfigured ? 'unlock' : 'setup'}

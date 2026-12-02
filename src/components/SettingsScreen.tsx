@@ -2,7 +2,11 @@ import {
   Bell,
   BellRing,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Download,
+  RefreshCw,
+  Trash2,
   FileJson,
   FileSpreadsheet,
   KeyRound,
@@ -12,7 +16,7 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { Category } from '../types';
 import { exportCSV, exportJSON, readBackupFile } from '../utils/backup';
@@ -23,8 +27,23 @@ import {
   isBiometricAvailable,
   isBiometricEnabled,
 } from '../utils/biometric';
+import { isCryptoAvailable } from '../utils/cloudCrypto';
+import { deleteCloudCopy, disableSyncLocal, getSyncStatus, requestSync, subscribeSync } from '../utils/cloudSync';
 import { disablePush, enablePush, getPushSupport, isPushEnabled, sendTestPush } from '../utils/push';
+import { CloudSyncSheet } from './CloudSyncSheet';
 import { Toggle } from './Toggle';
+
+function formatLastSync(ts: number | null): string {
+  if (!ts) return 'Aún no sincronizado';
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return 'Sincronizado hace unos segundos';
+  if (diff < 3_600_000) return `Sincronizado hace ${Math.floor(diff / 60_000)} min`;
+  const d = new Date(ts);
+  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return d.toDateString() === new Date().toDateString()
+    ? `Sincronizado hoy a las ${hhmm}`
+    : `Sincronizado el ${d.getDate()}/${d.getMonth() + 1} a las ${hhmm}`;
+}
 import { CategoryForm } from './CategoryForm';
 import { CategoryIcon } from './CategoryIcon';
 import { ChangePinSheet } from './ChangePinSheet';
@@ -47,6 +66,36 @@ export function SettingsScreen({ onLock }: Props) {
   useEffect(() => {
     void isBiometricAvailable().then(setBioAvailable);
   }, []);
+
+  const sync = useSyncExternalStore(subscribeSync, getSyncStatus);
+  const [syncSheetOpen, setSyncSheetOpen] = useState(false);
+
+  const disableSync = () => {
+    if (
+      window.confirm(
+        'Se dejará de sincronizar este dispositivo. Tus datos se quedan en el móvil y la copia de la nube no se borra. ¿Continuar?',
+      )
+    ) {
+      disableSyncLocal();
+      flash('Sincronización desactivada en este dispositivo.');
+    }
+  };
+
+  const removeCloudCopy = async () => {
+    if (
+      !window.confirm(
+        'Se BORRARÁ la copia cifrada de la nube y se desactivará la sincronización en todos tus dispositivos. Los datos de este móvil no se tocan. No se puede deshacer. ¿Continuar?',
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteCloudCopy();
+      flash('Copia de la nube borrada.');
+    } catch (err) {
+      flash((err as Error).message, false);
+    }
+  };
 
   const pushSupport = getPushSupport();
   const [pushOn, setPushOn] = useState(() => isPushEnabled());
@@ -161,6 +210,65 @@ export function SettingsScreen({ onLock }: Props) {
           <span className="text-[17px]">Nueva categoría</span>
         </button>
       </div>
+
+      {/* Sincronización */}
+      <h2 className="section-title">Sincronización en la nube</h2>
+      <div className="card divide-y divide-ios-gray5 overflow-hidden">
+        {!sync.enabled ? (
+          <SettingsRow
+            icon={<Cloud size={18} />}
+            color="#32ADE6"
+            label="Activar sincronización cifrada"
+            onClick={() =>
+              isCryptoAvailable()
+                ? setSyncSheetOpen(true)
+                : flash('La sincronización necesita abrir la app desde su dirección https.', false)
+            }
+          />
+        ) : (
+          <>
+            <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white"
+                style={{ backgroundColor: sync.state === 'error' ? '#FF3B30' : sync.state === 'offline' ? '#8E8E93' : '#32ADE6' }}
+              >
+                {sync.state === 'offline' || sync.state === 'error' ? <CloudOff size={18} /> : <Cloud size={18} />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[17px]">Sincronización activada</span>
+                <span
+                  className={`block text-[13px] leading-tight ${sync.state === 'error' ? 'text-ios-red' : 'text-ios-gray'}`}
+                >
+                  {sync.state === 'syncing'
+                    ? 'Sincronizando…'
+                    : sync.state === 'offline'
+                      ? 'Sin conexión: se sincronizará al volver'
+                      : sync.state === 'error'
+                        ? sync.error
+                        : formatLastSync(sync.lastSync)}
+                </span>
+              </span>
+            </div>
+            <SettingsRow
+              icon={<RefreshCw size={18} className={sync.state === 'syncing' ? 'animate-spin' : ''} />}
+              color="#007AFF"
+              label="Sincronizar ahora"
+              onClick={requestSync}
+            />
+            <SettingsRow icon={<CloudOff size={18} />} color="#8E8E93" label="Desactivar en este dispositivo" onClick={disableSync} />
+            <SettingsRow
+              icon={<Trash2 size={18} />}
+              color="#FF3B30"
+              label="Borrar copia de la nube"
+              onClick={() => void removeCloudCopy()}
+            />
+          </>
+        )}
+      </div>
+      <p className="px-4 pt-2 text-[13px] text-ios-gray">
+        Tus datos siguen guardados en el móvil y la app funciona sin conexión. Con la sincronización, además se guarda
+        una copia cifrada en la nube para no perder nada si cambias de móvil y para usar la app en varios dispositivos.
+      </p>
 
       {/* Notificaciones */}
       <h2 className="section-title">Notificaciones</h2>
@@ -285,6 +393,11 @@ export function SettingsScreen({ onLock }: Props) {
       </div>
 
       <CategoryForm open={categoryFormOpen} onClose={() => setCategoryFormOpen(false)} editing={editingCategory} />
+      <CloudSyncSheet
+        open={syncSheetOpen}
+        onClose={() => setSyncSheetOpen(false)}
+        onConnected={() => flash('Sincronización activada.')}
+      />
       <ChangePinSheet open={pinOpen} onClose={() => setPinOpen(false)} onChanged={() => flash('PIN actualizado.')} />
     </div>
   );

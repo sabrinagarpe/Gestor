@@ -3,9 +3,10 @@ import type { AppData, Category, RecurringExpense, Transaction } from '../types'
 import { OTHER_CATEGORY_ID } from '../utils/defaults';
 import { uid } from '../utils/id';
 import { loadData, requestPersistentStorage, saveData } from '../utils/storage';
+import { canonical, mergeAppData } from '../utils/syncMerge';
 
-export type NewTransaction = Omit<Transaction, 'id' | 'createdAt'>;
-export type NewRecurring = Omit<RecurringExpense, 'id' | 'createdAt' | 'paidStatus'>;
+export type NewTransaction = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>;
+export type NewRecurring = Omit<RecurringExpense, 'id' | 'createdAt' | 'updatedAt' | 'paidStatus'>;
 
 interface AppDataContextValue {
   data: AppData;
@@ -18,13 +19,30 @@ interface AppDataContextValue {
   deleteRecurring: (id: string) => void;
   /** paid = null elimina la confirmación manual (vuelve al estado automático) */
   setRecurringPaid: (id: string, monthKey: string, paid: boolean | null) => void;
-  addCategory: (c: Omit<Category, 'id'>) => void;
+  addCategory: (c: Omit<Category, 'id' | 'updatedAt'>) => void;
   updateCategory: (c: Category) => void;
   deleteCategory: (id: string) => void;
+  /** Restaurar una copia: sustituye todo y lo marca como cambio nuevo (se propaga al sincronizar) */
   replaceAll: (data: AppData) => void;
+  /** Mezcla con los datos actuales una copia que llega de la nube (sin marcar cambios) */
+  applySynced: (remote: AppData) => void;
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
+
+/** Marca de tiempo de cambio; siempre creciente aunque haya dos cambios en el mismo ms */
+let lastStamp = 0;
+function stamp(): number {
+  lastStamp = Math.max(Date.now(), lastStamp + 1);
+  return lastStamp;
+}
+
+const tombstone = (d: AppData, ids: string[]): Record<string, number> => {
+  const now = stamp();
+  const deleted = { ...(d.deleted ?? {}) };
+  for (const id of ids) deleted[id] = now;
+  return deleted;
+};
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(() => loadData());
@@ -37,6 +55,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     void requestPersistentStorage();
   }, []);
 
+  // Se mezcla sobre el estado más reciente para no pisar un cambio hecho mientras se sincronizaba
+  const applySynced = useCallback(
+    (remote: AppData) =>
+      setData((cur) => {
+        const merged = mergeAppData(cur, remote);
+        return canonical(merged) === canonical(cur) ? cur : merged;
+      }),
+    [],
+  );
+
   const getCategory = useCallback(
     (id: string | null) => (id ? data.categories.find((c) => c.id === id) : undefined),
     [data.categories],
@@ -47,19 +75,29 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       data,
       getCategory,
       addTransaction: (t) =>
-        setData((d) => ({ ...d, transactions: [...d.transactions, { ...t, id: uid(), createdAt: Date.now() }] })),
+        setData((d) => {
+          const now = stamp();
+          return { ...d, transactions: [...d.transactions, { ...t, id: uid(), createdAt: now, updatedAt: now }] };
+        }),
       updateTransaction: (t) =>
-        setData((d) => ({ ...d, transactions: d.transactions.map((x) => (x.id === t.id ? t : x)) })),
-      deleteTransaction: (id) =>
-        setData((d) => ({ ...d, transactions: d.transactions.filter((x) => x.id !== id) })),
-      addRecurring: (r) =>
         setData((d) => ({
           ...d,
-          recurring: [...d.recurring, { ...r, id: uid(), createdAt: Date.now(), paidStatus: {} }],
+          transactions: d.transactions.map((x) => (x.id === t.id ? { ...t, updatedAt: stamp() } : x)),
         })),
+      deleteTransaction: (id) =>
+        setData((d) => ({ ...d, transactions: d.transactions.filter((x) => x.id !== id), deleted: tombstone(d, [id]) })),
+      addRecurring: (r) =>
+        setData((d) => {
+          const now = stamp();
+          return { ...d, recurring: [...d.recurring, { ...r, id: uid(), createdAt: now, updatedAt: now, paidStatus: {} }] };
+        }),
       updateRecurring: (r) =>
-        setData((d) => ({ ...d, recurring: d.recurring.map((x) => (x.id === r.id ? r : x)) })),
-      deleteRecurring: (id) => setData((d) => ({ ...d, recurring: d.recurring.filter((x) => x.id !== id) })),
+        setData((d) => ({
+          ...d,
+          recurring: d.recurring.map((x) => (x.id === r.id ? { ...r, updatedAt: stamp() } : x)),
+        })),
+      deleteRecurring: (id) =>
+        setData((d) => ({ ...d, recurring: d.recurring.filter((x) => x.id !== id), deleted: tombstone(d, [id]) })),
       setRecurringPaid: (id, monthKey, paid) =>
         setData((d) => ({
           ...d,
@@ -68,12 +106,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             const paidStatus = { ...r.paidStatus };
             if (paid === null) delete paidStatus[monthKey];
             else paidStatus[monthKey] = paid;
-            return { ...r, paidStatus };
+            return { ...r, paidStatus, updatedAt: stamp() };
           }),
         })),
-      addCategory: (c) => setData((d) => ({ ...d, categories: [...d.categories, { ...c, id: uid() }] })),
+      addCategory: (c) =>
+        setData((d) => ({ ...d, categories: [...d.categories, { ...c, id: uid(), updatedAt: stamp() }] })),
       updateCategory: (c) =>
-        setData((d) => ({ ...d, categories: d.categories.map((x) => (x.id === c.id ? c : x)) })),
+        setData((d) => ({
+          ...d,
+          categories: d.categories.map((x) => (x.id === c.id ? { ...c, updatedAt: stamp() } : x)),
+        })),
       deleteCategory: (id) =>
         setData((d) => {
           const remaining = d.categories.filter((c) => c.id !== id);
@@ -83,16 +125,38 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             remaining.find((c) => c.id === OTHER_CATEGORY_ID) ??
             remaining.find((c) => c.name.toLowerCase() === 'otros') ??
             remaining[0];
+          const now = stamp();
           return {
             ...d,
             categories: remaining,
-            transactions: d.transactions.map((t) => (t.categoryId === id ? { ...t, categoryId: fallback.id } : t)),
-            recurring: d.recurring.map((r) => (r.categoryId === id ? { ...r, categoryId: fallback.id } : r)),
+            transactions: d.transactions.map((t) =>
+              t.categoryId === id ? { ...t, categoryId: fallback.id, updatedAt: now } : t,
+            ),
+            recurring: d.recurring.map((r) => (r.categoryId === id ? { ...r, categoryId: fallback.id, updatedAt: now } : r)),
+            deleted: tombstone(d, [id]),
           };
         }),
-      replaceAll: (next) => setData(next),
+      replaceAll: (next) =>
+        setData((prev) => {
+          const now = stamp();
+          const keep = new Set([...next.categories, ...next.transactions, ...next.recurring].map((x) => x.id));
+          const removed = [...prev.categories, ...prev.transactions, ...prev.recurring]
+            .map((x) => x.id)
+            .filter((id) => !keep.has(id));
+          const deleted = { ...(next.deleted ?? {}) };
+          for (const id of removed) deleted[id] = now;
+          for (const id of keep) delete deleted[id];
+          return {
+            version: 1,
+            categories: next.categories.map((c) => ({ ...c, updatedAt: now })),
+            transactions: next.transactions.map((t) => ({ ...t, updatedAt: now })),
+            recurring: next.recurring.map((r) => ({ ...r, updatedAt: now })),
+            deleted,
+          };
+        }),
+      applySynced,
     }),
-    [data, getCategory],
+    [data, getCategory, applySynced],
   );
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;

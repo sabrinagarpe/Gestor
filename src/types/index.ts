@@ -7,6 +7,8 @@ export interface Category {
   icon: string;
   /** Color hexadecimal #RRGGBB */
   color: string;
+  /** Último cambio (ms). Sirve para mezclar datos entre dispositivos. */
+  updatedAt?: number;
 }
 
 export interface Transaction {
@@ -21,6 +23,7 @@ export interface Transaction {
   /** Concepto / nota */
   note: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export type Frequency = 'monthly' | 'yearly';
@@ -40,6 +43,7 @@ export interface RecurringExpense {
   /** Estado manual por mes: clave YYYY-MM → pagado (true) / pendiente (false) */
   paidStatus: Record<string, boolean>;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface AppData {
@@ -47,6 +51,8 @@ export interface AppData {
   categories: Category[];
   transactions: Transaction[];
   recurring: RecurringExpense[];
+  /** Registros borrados: id → momento del borrado (para propagarlo al sincronizar) */
+  deleted?: Record<string, number>;
 }
 
 /** month: 0-11 */

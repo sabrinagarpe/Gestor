@@ -7,6 +7,7 @@ import {
   isBiometricEnabled,
   verifyBiometric,
 } from '../utils/biometric';
+import { disableSyncLocal } from '../utils/cloudSync';
 import { clearPin, savePin, verifyPin } from '../utils/pin';
 import { clearData } from '../utils/storage';
 import { PinPad } from './PinPad';
@@ -157,12 +158,13 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
 
   const handleForgot = () => {
     const ok = window.confirm(
-      'Si has olvidado el PIN, la única forma de volver a entrar es BORRAR TODOS LOS DATOS de la app en este dispositivo.\n\n¿Quieres borrar todo y empezar de cero?',
+      'Si has olvidado el PIN, la única forma de volver a entrar es BORRAR TODOS LOS DATOS de la app en este dispositivo.\n\nSi tenías activada la sincronización en la nube, podrás recuperarlos después con tu contraseña de sincronización.\n\n¿Quieres borrar todo y empezar de cero?',
     );
     if (!ok) return;
     clearData();
     clearPin();
     disableBiometric();
+    disableSyncLocal(); // la copia de la nube no se toca; se puede reconectar con su contraseña
     window.location.reload();
   };
 
