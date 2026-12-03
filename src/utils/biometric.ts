@@ -15,9 +15,15 @@ interface StoredBio {
   credentialId: string;
 }
 
-/** Mientras el diálogo del sistema está abierto no se debe re-bloquear la app */
+/**
+ * Mientras el diálogo del sistema está abierto no se debe re-bloquear la app. iOS puede
+ * notificar que la página "se ocultó" justo DESPUÉS de reconocerte (al cerrarse el diálogo),
+ * así que tras un reconocimiento correcto se da un pequeño margen.
+ */
 let inProgress = false;
-export const isBiometricInProgress = () => inProgress;
+let lastSuccessAt = 0;
+const AFTER_SUCCESS_GRACE_MS = 2500;
+export const isBiometricInProgress = () => inProgress || Date.now() - lastSuccessAt < AFTER_SUCCESS_GRACE_MS;
 
 /** Petición de Face ID en curso, para poder cancelarla (cierra el diálogo del sistema) */
 let pending: AbortController | null = null;
@@ -111,6 +117,7 @@ export async function enableBiometric(): Promise<void> {
     if (authData && !userVerified(authData)) throw new Error('No se verificó la biometría.');
 
     localStorage.setItem(BIO_KEY, JSON.stringify({ credentialId: toBase64Url(cred.rawId) } satisfies StoredBio));
+    lastSuccessAt = Date.now();
   } finally {
     inProgress = false;
   }
@@ -141,7 +148,9 @@ export async function verifyBiometric(): Promise<boolean> {
 
     if (!cred || toBase64Url(cred.rawId) !== stored.credentialId) return false;
     const response = cred.response as AuthenticatorAssertionResponse;
-    return userVerified(response.authenticatorData);
+    const ok = userVerified(response.authenticatorData);
+    if (ok) lastSuccessAt = Date.now();
+    return ok;
   } finally {
     if (pending === controller) {
       pending = null;
