@@ -15,7 +15,7 @@ import type { TabId, Transaction, YearMonth } from './types';
 import { currentYearMonth, sameYearMonth, todayISO, toISODate } from './utils/date';
 
 export default function App() {
-  const { pinConfigured, locked, unlock, lock, markPinConfigured } = useLock();
+  const { pinConfigured, locked, unlock, lock, markPinConfigured, lockEnabled, setLockEnabled } = useLock();
   const { data } = useAppData();
   usePushSync(data);
   const [tab, setTab] = useState<TabId>('summary');
@@ -77,7 +77,9 @@ export default function App() {
             }}
           />
         )}
-        {tab === 'settings' && <SettingsScreen onLock={lock} />}
+        {tab === 'settings' && (
+          <SettingsScreen onLock={lock} lockEnabled={lockEnabled} onLockEnabledChange={setLockEnabled} />
+        )}
       </main>
 
       <TabBar active={tab} onChange={setTab} onAdd={openNew} />

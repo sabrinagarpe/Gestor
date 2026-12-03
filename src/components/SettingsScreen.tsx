@@ -14,6 +14,7 @@ import {
   History,
   KeyRound,
   Lock,
+  LockOpen,
   Plus,
   ScanFace,
   ShieldCheck,
@@ -62,13 +63,33 @@ function formatLastSync(ts: number | null): string {
 import { CategoryForm } from './CategoryForm';
 import { CategoryIcon } from './CategoryIcon';
 import { ChangePinSheet } from './ChangePinSheet';
+import { ConfirmPinSheet } from './ConfirmPinSheet';
 import { ScreenHeader } from './ScreenHeader';
 
 interface Props {
   onLock: () => void;
+  /** Pedir PIN/Face ID al abrir la app (preferencia de este dispositivo) */
+  lockEnabled: boolean;
+  onLockEnabledChange: (enabled: boolean) => void;
 }
 
-export function SettingsScreen({ onLock }: Props) {
+export function SettingsScreen({ onLock, lockEnabled, onLockEnabledChange }: Props) {
+  const [confirmDisableOpen, setConfirmDisableOpen] = useState(false);
+
+  const toggleLock = (next: boolean) => {
+    if (next) {
+      onLockEnabledChange(true);
+      flash('La app volverá a pedir el PIN al abrirla.');
+      return;
+    }
+    const ok = window.confirm(
+      'Si desactivas la seguridad, la app se abrirá sin pedir PIN ni ' +
+        bio.name +
+        '. Cualquiera que tenga tu móvil desbloqueado podrá ver tus cuentas.\n\n' +
+        'Tu PIN se conserva por si quieres volver a activarla. ¿Continuar?',
+    );
+    if (ok) setConfirmDisableOpen(true);
+  };
   const { data, replaceAll, updateSettings } = useAppData();
   const settings = getSettings(data);
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
@@ -376,6 +397,23 @@ export function SettingsScreen({ onLock }: Props) {
       <h2 className="section-title">Seguridad</h2>
       <div className="card divide-y divide-ios-gray5 overflow-hidden">
         <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
+          <span
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white ${
+              lockEnabled ? 'bg-[#5856D6]' : 'bg-ios-red'
+            }`}
+          >
+            {lockEnabled ? <Lock size={18} /> : <LockOpen size={18} />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] leading-tight">Pedir PIN al abrir la app</span>
+            {!lockEnabled && (
+              <span className="block text-[12px] leading-tight text-ios-red">Desactivado: la app se abre sin protección</span>
+            )}
+          </span>
+          <Toggle checked={lockEnabled} onChange={toggleLock} label="Pedir PIN al abrir la app" />
+        </div>
+        {lockEnabled && (
+        <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ios-green text-white">
             {bio.icon === 'face' ? <ScanFace size={18} /> : <Fingerprint size={18} />}
           </span>
@@ -393,12 +431,16 @@ export function SettingsScreen({ onLock }: Props) {
             label={bio.name}
           />
         </div>
+        )}
         <SettingsRow icon={<KeyRound size={18} />} color="#8E8E93" label="Cambiar PIN" onClick={() => setPinOpen(true)} />
-        <SettingsRow icon={<Lock size={18} />} color="#5856D6" label="Bloquear ahora" onClick={onLock} />
+        {lockEnabled && (
+          <SettingsRow icon={<Lock size={18} />} color="#5856D6" label="Bloquear ahora" onClick={onLock} />
+        )}
       </div>
       <p className="px-4 pt-2 text-[13px] text-ios-gray">
-        La app se bloquea automáticamente cada vez que sales de ella. El PIN se guarda cifrado (hash) solo en este
-        dispositivo y siempre sirve como alternativa al desbloqueo {bio.with}.
+        {lockEnabled
+          ? `La app se bloquea automáticamente cada vez que sales de ella. El PIN se guarda cifrado (hash) solo en este dispositivo y siempre sirve como alternativa al desbloqueo ${bio.with}.`
+          : 'La app se abre directamente, sin PIN. Este ajuste es solo de este móvil (no cambia el de tu pareja). Tu PIN sigue guardado por si vuelves a activarla.'}
       </p>
 
       {/* Copia de seguridad */}
@@ -480,6 +522,17 @@ export function SettingsScreen({ onLock }: Props) {
           void refreshBackupInfo();
         }}
         onMessage={(text, ok = true) => flash(text, ok)}
+      />
+      <ConfirmPinSheet
+        open={confirmDisableOpen}
+        title="Desactivar seguridad"
+        subtitle="Para confirmar que eres tú"
+        onClose={() => setConfirmDisableOpen(false)}
+        onConfirmed={() => {
+          setConfirmDisableOpen(false);
+          onLockEnabledChange(false);
+          flash('Seguridad desactivada: la app se abrirá sin pedir PIN.');
+        }}
       />
       <CloudSyncSheet
         open={syncSheetOpen}

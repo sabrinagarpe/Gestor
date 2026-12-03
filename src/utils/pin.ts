@@ -49,4 +49,24 @@ export function verifyPin(pin: string): boolean {
 
 export function clearPin(): void {
   localStorage.removeItem(PIN_KEY);
+  localStorage.removeItem(LOCK_ENABLED_KEY);
+}
+
+/**
+ * Pedir PIN/Face ID al abrir la app. Es una preferencia de ESTE dispositivo (no se sincroniza).
+ * Por defecto, activado. Desactivarlo no borra el PIN, para poder reactivarlo sin crear otro.
+ */
+const LOCK_ENABLED_KEY = 'gestor.lock.enabled';
+
+export function isLockEnabled(): boolean {
+  try {
+    return localStorage.getItem(LOCK_ENABLED_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function saveLockEnabled(enabled: boolean): void {
+  if (enabled) localStorage.removeItem(LOCK_ENABLED_KEY);
+  else localStorage.setItem(LOCK_ENABLED_KEY, '0');
 }

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isBiometricInProgress } from '../utils/biometric';
-import { hasPin } from '../utils/pin';
+import { hasPin, isLockEnabled, saveLockEnabled } from '../utils/pin';
 
 /**
  * Si la página se recarga justo después de desbloquear (p. ej. cuando el service worker
@@ -34,16 +34,20 @@ function rememberUnlock(at: number | null) {
  */
 export function useLock() {
   const [pinConfigured, setPinConfigured] = useState(() => hasPin());
-  const [locked, setLocked] = useState(() => !(hasPin() && recentlyUnlocked()));
+  const [lockEnabled, setLockEnabledState] = useState(() => isLockEnabled());
+  const lockEnabledRef = useRef(lockEnabled);
+  lockEnabledRef.current = lockEnabled;
+  const [locked, setLocked] = useState(() => hasPin() && isLockEnabled() && !recentlyUnlocked());
 
   useEffect(() => {
     // El diálogo de Face ID puede ocultar momentáneamente la página (también justo al cerrarse):
-    // no re-bloquear entonces
+    // no re-bloquear entonces. Con la seguridad desactivada, nunca se bloquea sola.
+    const shouldLock = () => lockEnabledRef.current && !isBiometricInProgress();
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden' && !isBiometricInProgress()) setLocked(true);
+      if (document.visibilityState === 'hidden' && shouldLock()) setLocked(true);
     };
     const onPageHide = () => {
-      if (!isBiometricInProgress()) setLocked(true);
+      if (shouldLock()) setLocked(true);
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
@@ -62,6 +66,11 @@ export function useLock() {
     setLocked(true);
   }, []);
   const markPinConfigured = useCallback((value: boolean) => setPinConfigured(value), []);
+  const setLockEnabled = useCallback((enabled: boolean) => {
+    saveLockEnabled(enabled);
+    setLockEnabledState(enabled);
+    if (!enabled) setLocked(false);
+  }, []);
 
-  return { pinConfigured, locked, unlock, lock, markPinConfigured };
+  return { pinConfigured, locked, unlock, lock, markPinConfigured, lockEnabled, setLockEnabled };
 }
