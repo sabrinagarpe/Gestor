@@ -405,12 +405,12 @@ export function SettingsScreen({ onLock, lockEnabled, onLockEnabledChange }: Pro
             {lockEnabled ? <Lock size={18} /> : <LockOpen size={18} />}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[17px] leading-tight">Pedir PIN al abrir la app</span>
+            <span className="block text-[17px] leading-tight">Activar Seguridad</span>
             {!lockEnabled && (
-              <span className="block text-[12px] leading-tight text-ios-red">Desactivado: la app se abre sin protección</span>
+              <span className="block text-[12px] leading-tight text-ios-red">La app se abre sin PIN ni protección</span>
             )}
           </span>
-          <Toggle checked={lockEnabled} onChange={toggleLock} label="Pedir PIN al abrir la app" />
+          <Toggle checked={lockEnabled} onChange={toggleLock} label="Activar Seguridad" />
         </div>
         {lockEnabled && (
         <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
