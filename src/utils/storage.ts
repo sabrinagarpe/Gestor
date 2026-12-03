@@ -31,7 +31,8 @@ function isRecurring(x: unknown): x is RecurringExpense {
     isStr(x.name) &&
     isNum(x.amount) &&
     isStr(x.categoryId) &&
-    (x.frequency === 'monthly' || x.frequency === 'yearly') &&
+    (x.kind === undefined || x.kind === 'expense' || x.kind === 'income') &&
+    ['monthly', 'quarterly', 'semiannual', 'yearly'].includes(x.frequency as string) &&
     isNum(x.day) &&
     (x.month === null || isNum(x.month)) &&
     isStr(x.startMonth) &&

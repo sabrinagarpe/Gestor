@@ -1,8 +1,8 @@
-import { CalendarClock, Check, Clock, Plus } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, Check, Clock, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { RecurringExpense, YearMonth } from '../types';
-import { dueDay, isManualStatus, isPaid, recurringForMonth } from '../utils/budget';
+import { dueDay, FREQUENCY_LABEL, isManualStatus, isPaid, isRecurringIncome, recurringForMonth } from '../utils/budget';
 import { daysInMonth, mondayIndex, MONTHS_SHORT, pad, sameYearMonth, currentYearMonth, WEEKDAYS_SHORT, ymKey } from '../utils/date';
 import { formatEUR } from '../utils/format';
 import { CategoryBadge } from './CategoryIcon';
@@ -35,8 +35,14 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
     return map;
   }, [items, month]);
 
-  const total = items.reduce((s, r) => s + r.amount, 0);
-  const paid = items.filter((r) => isPaid(r, month, today)).reduce((s, r) => s + r.amount, 0);
+  const sum = (xs: RecurringExpense[]) => xs.reduce((s, r) => s + r.amount, 0);
+  const expenses = items.filter((r) => !isRecurringIncome(r));
+  const incomes = items.filter(isRecurringIncome);
+  const total = sum(expenses);
+  const paid = sum(expenses.filter((r) => isPaid(r, month, today)));
+  const incomeTotal = sum(incomes);
+  const incomeReceived = sum(incomes.filter((r) => isPaid(r, month, today)));
+  const colorOf = (r: RecurringExpense) => (isRecurringIncome(r) ? INCOME_COLOR : getCategory(r.categoryId)?.color ?? '#8E8E93');
 
   const firstOffset = mondayIndex(new Date(month.year, month.month, 1));
   const nDays = daysInMonth(month);
@@ -66,7 +72,7 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
   return (
     <div className="space-y-4">
       <ScreenHeader
-        title="Gastos fijos"
+        title="Fijos"
         right={
           <button
             onClick={openNew}
@@ -98,7 +104,7 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                 key={i}
                 onClick={() => setSelectedDay(isSelected ? null : day)}
                 className="flex h-[50px] flex-col items-center justify-start gap-1 pt-1"
-                aria-label={`Día ${day}${dayItems.length ? `, ${dayItems.length} cobro(s)` : ''}`}
+                aria-label={`Día ${day}${dayItems.length ? `, ${dayItems.length} movimiento(s) fijo(s)` : ''}`}
               >
                 <span
                   className={`flex h-8 w-8 items-center justify-center rounded-full text-[16px] tabular ${
@@ -118,7 +124,7 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                     <span
                       key={r.id}
                       className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: getCategory(r.categoryId)?.color ?? '#AEAEB2' }}
+                      style={{ backgroundColor: colorOf(r) }}
                     />
                   ))}
                 </span>
@@ -130,16 +136,30 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
 
       {/* Totales */}
       <section className="grid grid-cols-3 gap-2">
-        <Stat label="Total fijos" value={formatEUR(total)} />
+        <Stat label="Gastos fijos" value={formatEUR(total)} />
         <Stat label="Pagado" value={formatEUR(paid)} color="text-ios-green" />
         <Stat label="Pendiente" value={formatEUR(total - paid)} color="text-ios-orange" />
       </section>
+      {incomeTotal > 0 && (
+        <section className="card flex items-center gap-3 px-4 py-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ios-green text-white">
+            <ArrowUpRight size={18} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-medium">Ingresos fijos</span>
+            <span className="block text-[12px] text-ios-gray">
+              {formatEUR(incomeReceived)} cobrado · {formatEUR(incomeTotal - incomeReceived)} pendiente
+            </span>
+          </span>
+          <span className="tabular text-[16px] font-semibold text-[#248A3D]">+{formatEUR(incomeTotal)}</span>
+        </section>
+      )}
 
       {/* Lista */}
       <section>
         <div className="flex items-center justify-between px-1 pb-2">
           <h2 className="text-[13px] font-medium uppercase tracking-wide text-ios-gray">
-            {selectedDay ? `Cobros del día ${selectedDay}` : 'Cobros del mes'}
+            {selectedDay ? `Fijos del día ${selectedDay}` : 'Fijos del mes'}
           </h2>
           {selectedDay && (
             <button onClick={() => setSelectedDay(null)} className="text-[15px] text-ios-blue">
@@ -154,18 +174,20 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
               <CalendarClock size={24} />
             </span>
             <p className="text-[15px] text-ios-gray">
-              {selectedDay ? 'No hay cobros programados este día.' : 'No hay gastos fijos programados para este mes.'}
+              {selectedDay ? 'No hay nada programado este día.' : 'No hay gastos ni ingresos fijos programados para este mes.'}
             </p>
             {!selectedDay && (
               <button onClick={openNew} className="mt-3 h-11 rounded-full bg-ios-blue/10 px-5 font-semibold text-ios-blue">
-                Añadir gasto recurrente
+                Añadir gasto o ingreso fijo
               </button>
             )}
           </div>
         ) : (
           <ul className="card divide-y divide-ios-gray5 overflow-hidden">
             {visible.map((r) => {
+              const income = isRecurringIncome(r);
               const cat = getCategory(r.categoryId);
+              const color = colorOf(r);
               const paidNow = isPaid(r, month, today);
               const manual = isManualStatus(r, month);
               const d = dueDay(r, month);
@@ -180,7 +202,7 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                   >
                     <span
                       className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl leading-none"
-                      style={{ backgroundColor: `${cat?.color ?? '#8E8E93'}1F`, color: cat?.color ?? '#8E8E93' }}
+                      style={{ backgroundColor: `${color}1F`, color }}
                     >
                       <span className="text-[18px] font-bold tabular">{pad(d)}</span>
                       <span className="text-[11px] font-medium">{MONTHS_SHORT[month.month]}</span>
@@ -188,13 +210,22 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[16px] font-medium">{r.name}</span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <CategoryBadge category={cat} />
-                        <span className="text-[12px] text-ios-gray">{r.frequency === 'monthly' ? 'Mensual' : 'Anual'}</span>
+                        {income ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-ios-green/15 px-2 py-0.5 text-[12px] font-medium text-[#248A3D]">
+                            <ArrowUpRight size={12} strokeWidth={2.4} /> Ingreso
+                          </span>
+                        ) : (
+                          <CategoryBadge category={cat} />
+                        )}
+                        <span className="text-[12px] text-ios-gray">{FREQUENCY_LABEL[r.frequency]}</span>
                       </span>
                     </span>
                   </button>
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="tabular text-[16px] font-semibold">{formatEUR(r.amount)}</span>
+                    <span className={`tabular text-[16px] font-semibold ${income ? 'text-[#248A3D]' : ''}`}>
+                      {income ? '+' : ''}
+                      {formatEUR(r.amount)}
+                    </span>
                     <button
                       onClick={() => togglePaid(r)}
                       title={manual ? 'Estado confirmado manualmente' : 'Estado automático según la fecha'}
@@ -203,7 +234,7 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                       }`}
                     >
                       {paidNow ? <Check size={13} strokeWidth={3} /> : <Clock size={13} strokeWidth={2.6} />}
-                      {paidNow ? 'Pagado' : 'Pendiente'}
+                      {paidNow ? (income ? 'Cobrado' : 'Pagado') : 'Pendiente'}
                       {manual && <span className="ml-0.5 h-1 w-1 rounded-full bg-current" />}
                     </button>
                   </div>
@@ -213,8 +244,7 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
           </ul>
         )}
         <p className="px-2 pt-2 text-[12px] leading-snug text-ios-gray">
-          El estado se calcula según la fecha de cobro. Toca la etiqueta para marcarlo manualmente como pagado o
-          pendiente.
+          El estado se calcula según la fecha. Toca la etiqueta para marcarlo a mano como pagado/cobrado o pendiente.
         </p>
       </section>
 
@@ -222,6 +252,8 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
     </div>
   );
 }
+
+const INCOME_COLOR = '#34C759';
 
 function Stat({ label, value, color = 'text-ios-label' }: { label: string; value: string; color?: string }) {
   return (

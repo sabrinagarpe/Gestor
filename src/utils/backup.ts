@@ -1,4 +1,5 @@
 import type { AppData } from '../types';
+import { anchorMonth, cycleMonths, FREQUENCY_LABEL } from './budget';
 import { todayISO } from './date';
 import { parseAppData } from './storage';
 
@@ -59,14 +60,17 @@ export async function exportCSV(data: AppData): Promise<void> {
     });
 
   if (data.recurring.length) {
-    rows.push([], ['Gastos fijos / recurrentes'], ['Nombre', 'Frecuencia', 'Categoría', 'Día de cobro', 'Importe (€)']);
+    rows.push([], ['Gastos e ingresos fijos'], ['Nombre', 'Tipo', 'Frecuencia', 'Categoría', 'Día de cobro', 'Importe (€)']);
     data.recurring.forEach((r) => {
       rows.push([
         r.name,
-        r.frequency === 'monthly' ? 'Mensual' : 'Anual',
-        catName(r.categoryId),
-        r.frequency === 'monthly' ? `Día ${r.day}` : `${r.day}/${r.month}`,
-        (-r.amount).toFixed(2).replace('.', ','),
+        r.kind === 'income' ? 'Ingreso' : 'Gasto',
+        FREQUENCY_LABEL[r.frequency],
+        r.kind === 'income' ? '' : catName(r.categoryId),
+        r.frequency === 'monthly'
+          ? `Día ${r.day}`
+          : cycleMonths(r.frequency, anchorMonth(r)).map((m) => `${r.day}/${m}`).join(', '),
+        (r.kind === 'income' ? r.amount : -r.amount).toFixed(2).replace('.', ','),
       ]);
     });
   }

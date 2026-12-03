@@ -26,17 +26,21 @@ export interface Transaction {
   updatedAt?: number;
 }
 
-export type Frequency = 'monthly' | 'yearly';
+export type Frequency = 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
 
+/** Movimiento fijo/recurrente: un gasto (por defecto) o un ingreso (p. ej. la nómina) */
 export interface RecurringExpense {
   id: string;
+  /** 'expense' si falta (datos antiguos) */
+  kind?: TxType;
   name: string;
   amount: number;
+  /** Categoría del gasto; cadena vacía en los ingresos */
   categoryId: string;
   frequency: Frequency;
   /** Día del mes de cobro (1-31). Si el mes es más corto se usa el último día. */
   day: number;
-  /** Mes de cobro (1-12) para frecuencia anual; null si es mensual */
+  /** Mes de cobro (1-12): el del cobro anual, o el primero del ciclo trimestral/semestral; null si es mensual */
   month: number | null;
   /** Primer mes en el que computa (YYYY-MM) */
   startMonth: string;
@@ -75,6 +79,8 @@ export interface PushScheduleItem {
   amount: number;
   day: number;
   month: number | null;
+  /** Cada cuántos meses se repite (1, 3, 6 o 12). Si falta: 1 si month es null, 12 si no. */
+  period?: number;
   startMonth: string;
 }
 

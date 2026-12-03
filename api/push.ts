@@ -96,12 +96,12 @@ export function tomorrowIn(tz: string, now = new Date()): { y: number; m: number
 export function dueItems(schedule: PushScheduleItem[], date: { y: number; m: number; d: number }): PushScheduleItem[] {
   const key = `${date.y}-${pad(date.m)}`;
   const daysInMonth = new Date(Date.UTC(date.y, date.m, 0)).getUTCDate();
-  return schedule.filter(
-    (s) =>
-      key >= s.startMonth &&
-      (s.month === null || s.month === date.m) &&
-      Math.min(s.day, daysInMonth) === date.d,
-  );
+  return schedule.filter((s) => {
+    // Cada cuántos meses (versiones antiguas: mensual si no hay mes, anual si lo hay)
+    const period = s.period ?? (s.month === null ? 1 : 12);
+    const inCycle = period === 1 || s.month === null || (((date.m - s.month) % period) + period) % period === 0;
+    return key >= s.startMonth && inCycle && Math.min(s.day, daysInMonth) === date.d;
+  });
 }
 
 function formatEUR(n: number): string {
@@ -190,6 +190,7 @@ function parseSchedule(x: unknown): PushScheduleItem[] {
       amount: Number(s.amount) || 0,
       day: Math.min(31, Math.max(1, Math.round(Number(s.day) || 1))),
       month: s.month === null || s.month === undefined ? null : Math.min(12, Math.max(1, Math.round(Number(s.month)))),
+      period: [1, 3, 6, 12].includes(Number(s.period)) ? Number(s.period) : undefined,
       startMonth: /^\d{4}-\d{2}$/.test(String(s.startMonth)) ? String(s.startMonth) : '1970-01',
     }));
 }

@@ -1,10 +1,30 @@
-import type { AppData, Category, RecurringExpense, YearMonth } from '../types';
+import type { AppData, Category, Frequency, RecurringExpense, YearMonth } from '../types';
 import { addMonths, daysInMonth, isInMonth, toISODate, ymFromKey, ymKey } from './date';
+
+export const FREQUENCY_MONTHS: Record<Frequency, number> = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 };
+export const FREQUENCY_LABEL: Record<Frequency, string> = {
+  monthly: 'Mensual',
+  quarterly: 'Trimestral',
+  semiannual: 'Semestral',
+  yearly: 'Anual',
+};
+
+/** Mes de referencia (1-12) del ciclo: el guardado o, si falta, el del mes de inicio */
+export function anchorMonth(r: Pick<RecurringExpense, 'month' | 'startMonth'>): number {
+  return r.month ?? (Number(r.startMonth.slice(5, 7)) || 1);
+}
+
+/** Meses (1-12) del año en los que se cobra */
+export function cycleMonths(frequency: Frequency, anchor: number): number[] {
+  const step = FREQUENCY_MONTHS[frequency];
+  return Array.from({ length: 12 / step }, (_, i) => ((anchor - 1 + i * step) % 12) + 1).sort((a, b) => a - b);
+}
 
 export function occursInMonth(r: RecurringExpense, ym: YearMonth): boolean {
   if (ymKey(ym) < r.startMonth) return false;
-  if (r.frequency === 'yearly') return r.month === ym.month + 1;
-  return true;
+  const step = FREQUENCY_MONTHS[r.frequency] ?? 1;
+  if (step === 1) return true;
+  return (((ym.month + 1 - anchorMonth(r)) % step) + step) % step === 0;
 }
 
 /** Día real de cobro (si el día no existe en el mes, el último día) */
@@ -27,6 +47,8 @@ export function isManualStatus(r: RecurringExpense, ym: YearMonth): boolean {
   return ymKey(ym) in r.paidStatus;
 }
 
+export const isRecurringIncome = (r: RecurringExpense) => r.kind === 'income';
+
 export function recurringForMonth(data: AppData, ym: YearMonth): RecurringExpense[] {
   return data.recurring
     .filter((r) => occursInMonth(r, ym))
@@ -42,7 +64,12 @@ export interface CategorySlice {
 export interface MonthSummary {
   /** Saldo que llega del mes anterior (positivo: sobrante; negativo: déficit). 0 si está desactivado. */
   carryIn: number;
+  /** Todos los ingresos del mes (apuntados + fijos) */
   income: number;
+  /** Parte de los ingresos que son fijos (nómina…) y cuánto de eso ya se ha cobrado */
+  fixedIncome: number;
+  fixedIncomeReceived: number;
+  /** Gastos fijos del mes */
   fixed: number;
   fixedPaid: number;
   fixedPending: number;
@@ -76,28 +103,33 @@ export const isCarryOverEnabled = (data: AppData) => data.settings?.carryOver ??
 
 /**
  * Saldo arrastrado hasta el inicio del mes `ym`: se encadena mes a mes desde el primer
- * mes con algún movimiento (ingresos − gastos fijos − gastos variables de cada mes).
+ * mes con algún movimiento o ingreso fijo (ingresos − gastos fijos − gastos variables de cada mes).
  */
 export function computeCarryIn(data: AppData, ym: YearMonth): number {
-  if (!isCarryOverEnabled(data) || data.transactions.length === 0) return 0;
+  if (!isCarryOverEnabled(data)) return 0;
+  const targetKey = ymKey(ym);
 
   const income = new Map<string, number>();
   const variable = new Map<string, number>();
-  let firstKey = ymKey(ym);
+  let firstKey: string | null = null;
   for (const t of data.transactions) {
     const key = t.date.slice(0, 7);
-    if (key < firstKey) firstKey = key;
+    if (!firstKey || key < firstKey) firstKey = key;
     const target = t.type === 'income' ? income : variable;
     target.set(key, (target.get(key) ?? 0) + t.amount);
   }
+  // Un ingreso fijo (nómina) también marca el inicio, aunque aún no haya movimientos apuntados
+  for (const r of data.recurring) {
+    if (isRecurringIncome(r) && (!firstKey || r.startMonth < firstKey)) firstKey = r.startMonth;
+  }
+  if (!firstKey || firstKey >= targetKey) return 0;
 
-  const targetKey = ymKey(ym);
   let cur = ymFromKey(firstKey);
   let carry = 0;
   for (let i = 0; i < MAX_CARRY_MONTHS && ymKey(cur) < targetKey; i++) {
     const key = ymKey(cur);
-    const fixed = recurringForMonth(data, cur).reduce((s, r) => s + r.amount, 0);
-    carry = round2(carry + (income.get(key) ?? 0) - (variable.get(key) ?? 0) - fixed);
+    const net = recurringForMonth(data, cur).reduce((s, r) => s + (isRecurringIncome(r) ? r.amount : -r.amount), 0);
+    carry = round2(carry + (income.get(key) ?? 0) - (variable.get(key) ?? 0) + net);
     cur = addMonths(cur, 1);
   }
   return carry;
@@ -108,17 +140,22 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
   const sum = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0);
 
   const monthTx = data.transactions.filter((t) => isInMonth(t.date, ym));
-  const incomeTx = monthTx.filter((t) => t.type === 'income');
-  const income = sum(incomeTx);
-  const incomeToDate = sum(incomeTx.filter((t) => t.date <= todayISO));
   const variableTx = monthTx.filter((t) => t.type === 'expense');
   const variable = sum(variableTx);
   const variableToDate = sum(variableTx.filter((t) => t.date <= todayISO));
 
-  const recurring = recurringForMonth(data, ym);
+  const allRecurring = recurringForMonth(data, ym);
+  const recurring = allRecurring.filter((r) => !isRecurringIncome(r));
+  const recurringIncome = allRecurring.filter(isRecurringIncome);
   const fixed = sum(recurring);
-  // Pagado = ya llegó su día o se marcó a mano como pagado en el calendario
+  // Pagado/cobrado = ya llegó su día o se marcó a mano en el calendario
   const fixedPaid = sum(recurring.filter((r) => isPaid(r, ym, today)));
+  const fixedIncome = sum(recurringIncome);
+  const fixedIncomeReceived = sum(recurringIncome.filter((r) => isPaid(r, ym, today)));
+
+  const incomeTx = monthTx.filter((t) => t.type === 'income');
+  const income = sum(incomeTx) + fixedIncome;
+  const incomeToDate = sum(incomeTx.filter((t) => t.date <= todayISO)) + fixedIncomeReceived;
 
   const totals = new Map<string, number>();
   for (const t of variableTx) {
@@ -151,6 +188,8 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
     spentPct: budget > 0 ? (spentToDate / budget) * 100 : spentToDate > 0 ? 100 : 0,
     carryIn,
     income: round2(income),
+    fixedIncome: round2(fixedIncome),
+    fixedIncomeReceived: round2(fixedIncomeReceived),
     fixed: round2(fixed),
     fixedPaid: round2(fixedPaid),
     fixedPending: round2(fixed - fixedPaid),

@@ -7,6 +7,7 @@ import { amountToInput, parseAmount, sanitizeAmountInput } from '../utils/format
 import { CategoryPicker } from './CategoryPicker';
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
+import { describeSchedule, FrequencyPicker } from './RecurringForm';
 import { Toggle } from './Toggle';
 
 interface Props {
@@ -59,22 +60,29 @@ function FormBody({
     if (!amount) return setError('Introduce un importe válido.');
     if (!date) return setError('Elige una fecha.');
 
+    if (type === 'expense' && !categoryId) return setError('Elige una categoría.');
+
+    // Fijo/recurrente: va al calendario de fijos (no se apunta también como movimiento suelto)
+    if (isRecurring && !editing) {
+      const category = data.categories.find((c) => c.id === categoryId);
+      addRecurring({
+        kind: type,
+        name:
+          type === 'income'
+            ? concept.trim() || 'Ingreso fijo'
+            : note.trim() || category?.name || 'Gasto fijo',
+        amount,
+        categoryId: type === 'income' ? '' : (categoryId ?? ''),
+        frequency,
+        day: dateObj.getDate(),
+        month: frequency === 'monthly' ? null : dateObj.getMonth() + 1,
+        startMonth: ymKey(ymFromISO(date)),
+      });
+      onClose();
+      return;
+    }
+
     if (type === 'expense') {
-      if (!categoryId) return setError('Elige una categoría.');
-      if (isRecurring && !editing) {
-        const category = data.categories.find((c) => c.id === categoryId);
-        addRecurring({
-          name: note.trim() || category?.name || 'Gasto fijo',
-          amount,
-          categoryId,
-          frequency,
-          day: dateObj.getDate(),
-          month: frequency === 'yearly' ? dateObj.getMonth() + 1 : null,
-          startMonth: ymKey(ymFromISO(date)),
-        });
-        onClose();
-        return;
-      }
       const payload = { type, amount, categoryId, date, note: note.trim() };
       if (editing) updateTransaction({ ...editing, ...payload });
       else addTransaction(payload);
@@ -95,6 +103,35 @@ function FormBody({
   };
 
   const isIncome = type === 'income';
+
+  const recurringBlock = !editing && (
+    <div className="card overflow-hidden">
+      <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span
+            className={`flex h-8 w-8 items-center justify-center rounded-lg text-white ${isIncome ? 'bg-ios-green' : 'bg-ios-orange'}`}
+          >
+            <CalendarClock size={18} />
+          </span>
+          <span className="text-[17px]">{isIncome ? 'Ingreso fijo / recurrente' : 'Gasto fijo / recurrente'}</span>
+        </div>
+        <Toggle
+          checked={isRecurring}
+          onChange={setIsRecurring}
+          label={isIncome ? 'Ingreso fijo o recurrente' : 'Gasto fijo o recurrente'}
+        />
+      </div>
+      {isRecurring && (
+        <div className="space-y-3 border-t border-ios-gray5 px-4 py-3">
+          <FrequencyPicker value={frequency} onChange={setFrequency} />
+          <p className="text-[14px] leading-snug text-ios-gray">
+            {describeSchedule(type, frequency, dateObj.getDate(), dateObj.getMonth() + 1)} Empieza en{' '}
+            {MONTHS[dateObj.getMonth()].toLowerCase()} {dateObj.getFullYear()} y se añadirá a tus fijos.
+          </p>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -163,38 +200,7 @@ function FormBody({
             </label>
           </div>
 
-          {!editing && (
-            <div className="card overflow-hidden">
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ios-orange text-white">
-                    <CalendarClock size={18} />
-                  </span>
-                  <span className="text-[17px]">Gasto fijo / recurrente</span>
-                </div>
-                <Toggle checked={isRecurring} onChange={setIsRecurring} label="Gasto fijo o recurrente" />
-              </div>
-              {isRecurring && (
-                <div className="space-y-3 border-t border-ios-gray5 px-4 py-3">
-                  <SegmentedControl<Frequency>
-                    options={[
-                      { value: 'monthly', label: 'Mensual' },
-                      { value: 'yearly', label: 'Anual' },
-                    ]}
-                    value={frequency}
-                    onChange={setFrequency}
-                  />
-                  <p className="text-[14px] leading-snug text-ios-gray">
-                    {frequency === 'monthly'
-                      ? `Se cobrará el día ${dateObj.getDate()} de cada mes`
-                      : `Se cobrará cada ${dateObj.getDate()} de ${MONTHS[dateObj.getMonth()].toLowerCase()}`}
-                    {' '}desde {MONTHS[dateObj.getMonth()].toLowerCase()} {dateObj.getFullYear()}. Se añadirá al
-                    calendario de gastos fijos y computará automáticamente en el presupuesto.
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
+          {recurringBlock}
         </>
       ) : (
         <div className="card divide-y divide-ios-gray5 overflow-hidden">
@@ -232,11 +238,20 @@ function FormBody({
           </label>
         </div>
       )}
+      {isIncome && recurringBlock}
 
       {error && <p className="px-1 text-center text-[15px] text-ios-red">{error}</p>}
 
       <button onClick={save} disabled={!amount} className="btn-primary">
-        {editing ? 'Guardar cambios' : isIncome ? 'Añadir ingreso' : isRecurring ? 'Añadir gasto fijo' : 'Añadir gasto'}
+        {editing
+          ? 'Guardar cambios'
+          : isIncome
+            ? isRecurring
+              ? 'Añadir ingreso fijo'
+              : 'Añadir ingreso'
+            : isRecurring
+              ? 'Añadir gasto fijo'
+              : 'Añadir gasto'}
       </button>
       {editing && (
         <button onClick={remove} className="btn-danger">

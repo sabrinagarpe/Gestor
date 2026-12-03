@@ -136,6 +136,11 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
             icon={<ArrowUpRight size={18} />}
             color="#34C759"
             label="Ingresos / Nóminas"
+            sub={
+              s.fixedIncome > 0
+                ? `${formatEUR(s.fixedIncomeReceived)} fijo cobrado · ${formatEUR(s.fixedIncome - s.fixedIncomeReceived)} pendiente`
+                : undefined
+            }
             value={formatEUR(s.income)}
             valueClass="text-ios-green"
           />

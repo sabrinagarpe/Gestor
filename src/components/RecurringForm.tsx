@@ -1,7 +1,8 @@
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useAppData } from '../hooks/useAppData';
-import type { Frequency, RecurringExpense, YearMonth } from '../types';
+import type { Frequency, RecurringExpense, TxType, YearMonth } from '../types';
+import { cycleMonths, FREQUENCY_LABEL } from '../utils/budget';
 import { MONTHS, ymKey } from '../utils/date';
 import { amountToInput, parseAmount, sanitizeAmountInput } from '../utils/format';
 import { CategoryPicker } from './CategoryPicker';
@@ -16,9 +17,30 @@ interface Props {
   viewMonth: YearMonth;
 }
 
+export const FREQUENCY_OPTIONS: { value: Frequency; label: string }[] = (
+  ['monthly', 'quarterly', 'semiannual', 'yearly'] as Frequency[]
+).map((value) => ({ value, label: FREQUENCY_LABEL[value] }));
+
+/** "Se cobra el día 5 de enero, abril, julio y octubre." */
+export function describeSchedule(kind: TxType, frequency: Frequency, day: number, month: number): string {
+  const verb = kind === 'income' ? 'Se cobra' : 'Se paga';
+  const shortMonth = day > 28 ? ' (o el último día si el mes es más corto)' : '';
+  if (frequency === 'monthly') return `${verb} el día ${day} de cada mes${shortMonth}.`;
+  const names = cycleMonths(frequency, month).map((m) => MONTHS[m - 1].toLowerCase());
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names[0];
+  return `${verb} el día ${day} de ${list}${shortMonth}. Solo cuenta en el presupuesto de ${
+    names.length > 1 ? 'esos meses' : 'ese mes'
+  }.`;
+}
+
 export function RecurringForm({ open, onClose, editing, viewMonth }: Props) {
+  const isIncome = editing?.kind === 'income';
   return open ? (
-    <Sheet open title={editing ? 'Editar gasto fijo' : 'Nuevo gasto fijo'} onClose={onClose}>
+    <Sheet
+      open
+      title={editing ? (isIncome ? 'Editar ingreso fijo' : 'Editar gasto fijo') : 'Nuevo fijo'}
+      onClose={onClose}
+    >
       <Body key={editing?.id ?? 'new'} onClose={onClose} editing={editing ?? null} viewMonth={viewMonth} />
     </Sheet>
   ) : null;
@@ -26,9 +48,12 @@ export function RecurringForm({ open, onClose, editing, viewMonth }: Props) {
 
 function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: RecurringExpense | null; viewMonth: YearMonth }) {
   const { data, addRecurring, updateRecurring, deleteRecurring } = useAppData();
+  const [kind, setKind] = useState<TxType>(editing?.kind ?? 'expense');
   const [name, setName] = useState(editing?.name ?? '');
   const [amountText, setAmountText] = useState(editing ? amountToInput(editing.amount) : '');
-  const [categoryId, setCategoryId] = useState<string>(editing?.categoryId ?? data.categories[0]?.id ?? '');
+  const [categoryId, setCategoryId] = useState<string>(
+    editing?.categoryId || data.categories[0]?.id || '',
+  );
   const [frequency, setFrequency] = useState<Frequency>(editing?.frequency ?? 'monthly');
   const [day, setDay] = useState(editing?.day ?? 1);
   const [month, setMonth] = useState(editing?.month ?? viewMonth.month + 1);
@@ -36,18 +61,21 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
   const [error, setError] = useState('');
 
   const amount = parseAmount(amountText);
+  const income = kind === 'income';
+  const noun = income ? 'ingreso fijo' : 'gasto fijo';
 
   const save = () => {
     if (!name.trim()) return setError('Escribe un nombre.');
     if (!amount) return setError('Introduce un importe válido.');
-    if (!categoryId) return setError('Elige una categoría.');
+    if (!income && !categoryId) return setError('Elige una categoría.');
     const payload = {
+      kind,
       name: name.trim(),
       amount,
-      categoryId,
+      categoryId: income ? '' : categoryId,
       frequency,
       day,
-      month: frequency === 'yearly' ? month : null,
+      month: frequency === 'monthly' ? null : month,
       startMonth: startMonth || ymKey(viewMonth),
     };
     if (editing) updateRecurring({ ...editing, ...payload });
@@ -57,7 +85,7 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
 
   const remove = () => {
     if (!editing) return;
-    if (window.confirm(`¿Eliminar "${editing.name}" del calendario de gastos fijos?`)) {
+    if (window.confirm(`¿Eliminar "${editing.name}" de tus fijos?`)) {
       deleteRecurring(editing.id);
       onClose();
     }
@@ -65,9 +93,21 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
 
   return (
     <div className="space-y-4">
+      <SegmentedControl<TxType>
+        options={[
+          { value: 'expense', label: 'Gasto fijo' },
+          { value: 'income', label: 'Ingreso fijo' },
+        ]}
+        value={kind}
+        onChange={(k) => {
+          setKind(k);
+          setError('');
+        }}
+      />
+
       <div className="card divide-y divide-ios-gray5 overflow-hidden">
         <input
-          placeholder="Nombre (ej. Hipoteca, Seguro coche)"
+          placeholder={income ? 'Nombre (ej. Nómina, Alquiler piso)' : 'Nombre (ej. Hipoteca, Seguro coche)'}
           value={name}
           onChange={(e) => {
             setName(e.target.value);
@@ -86,29 +126,26 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
               setAmountText(sanitizeAmountInput(e.target.value));
               setError('');
             }}
-            className="tabular h-[52px] w-full min-w-0 bg-transparent text-right font-semibold outline-none placeholder:text-ios-gray2"
+            className={`tabular h-[52px] w-full min-w-0 bg-transparent text-right font-semibold outline-none placeholder:text-ios-gray2 ${
+              income ? 'text-ios-green' : ''
+            }`}
           />
           <span className="text-ios-gray">€</span>
         </label>
       </div>
 
-      <div className="card p-3">
-        <p className="mb-3 px-1 text-[13px] font-medium uppercase tracking-wide text-ios-gray">Categoría</p>
-        <CategoryPicker categories={data.categories} value={categoryId} onChange={setCategoryId} />
-      </div>
+      {!income && (
+        <div className="card p-3">
+          <p className="mb-3 px-1 text-[13px] font-medium uppercase tracking-wide text-ios-gray">Categoría</p>
+          <CategoryPicker categories={data.categories} value={categoryId} onChange={setCategoryId} />
+        </div>
+      )}
 
       <div className="card space-y-1 overflow-hidden p-3">
-        <SegmentedControl<Frequency>
-          options={[
-            { value: 'monthly', label: 'Mensual' },
-            { value: 'yearly', label: 'Anual' },
-          ]}
-          value={frequency}
-          onChange={setFrequency}
-        />
+        <FrequencyPicker value={frequency} onChange={setFrequency} />
         <div className="divide-y divide-ios-gray5">
           <label className="flex items-center justify-between gap-3 px-1 py-1.5">
-            <span className="text-[17px]">Día de cobro</span>
+            <span className="text-[17px]">Día</span>
             <select
               value={day}
               onChange={(e) => setDay(Number(e.target.value))}
@@ -121,9 +158,9 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
               ))}
             </select>
           </label>
-          {frequency === 'yearly' && (
+          {frequency !== 'monthly' && (
             <label className="flex items-center justify-between gap-3 px-1 py-1.5">
-              <span className="text-[17px]">Mes</span>
+              <span className="text-[17px]">{frequency === 'yearly' ? 'Mes' : 'Primer mes'}</span>
               <select
                 value={month}
                 onChange={(e) => setMonth(Number(e.target.value))}
@@ -147,23 +184,44 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
             />
           </label>
         </div>
-        <p className="px-1 pt-1 text-[13px] leading-snug text-ios-gray">
-          {frequency === 'monthly'
-            ? `Se cobra el día ${day} de cada mes${day > 28 ? ' (o el último día si el mes es más corto)' : ''}.`
-            : `Se cobra solo el ${day} de ${MONTHS[month - 1].toLowerCase()} y computa únicamente en el presupuesto de ese mes.`}
-        </p>
+        <p className="px-1 pt-1 text-[13px] leading-snug text-ios-gray">{describeSchedule(kind, frequency, day, month)}</p>
       </div>
 
       {error && <p className="text-center text-[15px] text-ios-red">{error}</p>}
 
       <button onClick={save} className="btn-primary">
-        {editing ? 'Guardar cambios' : 'Añadir gasto fijo'}
+        {editing ? 'Guardar cambios' : `Añadir ${noun}`}
       </button>
       {editing && (
         <button onClick={remove} className="btn-danger">
-          <Trash2 size={19} /> Eliminar gasto fijo
+          <Trash2 size={19} /> Eliminar {noun}
         </button>
       )}
+    </div>
+  );
+}
+
+/** Selector de frecuencia en 2×2 (cuatro opciones no caben bien en una fila en móvil) */
+export function FrequencyPicker({ value, onChange }: { value: Frequency; onChange: (f: Frequency) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#E3E3E8] p-0.5" role="radiogroup" aria-label="Frecuencia">
+      {FREQUENCY_OPTIONS.map((o) => {
+        const active = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(o.value)}
+            className={`h-9 rounded-[10px] text-[15px] font-medium transition ${
+              active ? 'bg-white text-ios-label shadow-[0_1px_3px_rgba(0,0,0,0.12)]' : 'text-ios-label/70'
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

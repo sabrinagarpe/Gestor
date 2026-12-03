@@ -1,4 +1,5 @@
 import type { AppData, PushScheduleItem } from '../types';
+import { anchorMonth, FREQUENCY_MONTHS } from './budget';
 import { isAppleMobile, notificationSettingsHint } from './platform';
 
 /**
@@ -53,13 +54,17 @@ function base64UrlToUint8Array(base64: string): Uint8Array {
 }
 
 export function buildSchedule(data: AppData): PushScheduleItem[] {
-  return data.recurring.map((r) => ({
-    name: r.name,
-    amount: r.amount,
-    day: r.day,
-    month: r.frequency === 'yearly' ? r.month : null,
-    startMonth: r.startMonth,
-  }));
+  // Solo se avisa de los gastos fijos (no de los ingresos fijos)
+  return data.recurring
+    .filter((r) => r.kind !== 'income')
+    .map((r) => ({
+      name: r.name,
+      amount: r.amount,
+      day: r.day,
+      month: r.frequency === 'monthly' ? null : anchorMonth(r),
+      period: FREQUENCY_MONTHS[r.frequency],
+      startMonth: r.startMonth,
+    }));
 }
 
 async function post(body: Record<string, unknown>): Promise<void> {
