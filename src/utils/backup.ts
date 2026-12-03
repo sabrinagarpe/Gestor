@@ -1,17 +1,30 @@
 import type { AppData } from '../types';
 import { anchorMonth, cycleMonths, FREQUENCY_LABEL } from './budget';
-import { todayISO } from './date';
+import { todayISO, toISODate } from './date';
+import { parseAppData } from './storage';
 
 /** "2026-12" → "12/2026" */
 const monthLabel = (key: string) => `${key.slice(5, 7)}/${key.slice(0, 4)}`;
-import { parseAppData } from './storage';
+
+const LAST_FILE_EXPORT_KEY = 'gestor.lastFileExport';
+
+/** Momento (ms) de la última copia completa guardada como archivo, o null */
+export function getLastFileExport(): number | null {
+  try {
+    const t = Number(localStorage.getItem(LAST_FILE_EXPORT_KEY));
+    return t > 0 ? t : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * En iOS (sobre todo en modo standalone) la descarga directa puede no funcionar;
  * si el navegador permite compartir archivos se abre la hoja de compartir
  * ("Guardar en Archivos", AirDrop, Mail...). Si no, descarga clásica.
  */
-async function saveFile(filename: string, content: string, mime: string): Promise<void> {
+/** Devuelve false si el usuario cerró la hoja de compartir sin guardar */
+async function saveFile(filename: string, content: string, mime: string): Promise<boolean> {
   const blob = new Blob([content], { type: mime });
   const file = new File([blob], filename, { type: mime });
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
@@ -20,9 +33,9 @@ async function saveFile(filename: string, content: string, mime: string): Promis
   if (isTouchDevice && nav.canShare?.({ files: [file] }) && nav.share) {
     try {
       await nav.share({ files: [file], title: filename });
-      return;
+      return true;
     } catch (err) {
-      if ((err as DOMException)?.name === 'AbortError') return;
+      if ((err as DOMException)?.name === 'AbortError') return false;
     }
   }
 
@@ -34,11 +47,25 @@ async function saveFile(filename: string, content: string, mime: string): Promis
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return true;
 }
 
-export async function exportJSON(data: AppData): Promise<void> {
-  const payload = { app: 'mis-gastos', exportedAt: new Date().toISOString(), ...data };
-  await saveFile(`mis-gastos-backup-${todayISO()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+/**
+ * Copia completa en un archivo .json (en iPhone: «Guardar en Archivos» → En mi iPhone / iCloud).
+ * `takenAt` permite exportar una copia antigua del móvil con su fecha en el nombre.
+ */
+export async function exportJSON(data: AppData, takenAt = Date.now()): Promise<boolean> {
+  const payload = { app: 'mis-gastos', exportedAt: new Date(takenAt).toISOString(), ...data };
+  const day = toISODate(new Date(takenAt));
+  const saved = await saveFile(`mis-gastos-backup-${day}.json`, JSON.stringify(payload, null, 2), 'application/json');
+  if (saved) {
+    try {
+      localStorage.setItem(LAST_FILE_EXPORT_KEY, String(Date.now()));
+    } catch {
+      /* ignorar */
+    }
+  }
+  return saved;
 }
 
 function csvCell(value: string): string {

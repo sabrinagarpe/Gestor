@@ -10,6 +10,7 @@ import {
   FileJson,
   FileSpreadsheet,
   Fingerprint,
+  HardDrive,
   History,
   KeyRound,
   Lock,
@@ -21,7 +22,8 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { getSettings, useAppData } from '../hooks/useAppData';
 import type { Category } from '../types';
-import { exportCSV, exportJSON, readBackupFile } from '../utils/backup';
+import { exportCSV, exportJSON, getLastFileExport, readBackupFile } from '../utils/backup';
+import { listBackups, saveBackup } from '../utils/localBackups';
 import {
   biometricErrorMessage,
   disableBiometric,
@@ -34,7 +36,17 @@ import { biometricTexts } from '../utils/platform';
 import { deleteCloudCopy, disableSyncLocal, getSyncStatus, requestSync, subscribeSync } from '../utils/cloudSync';
 import { disablePush, enablePush, getPushSupport, isPushEnabled, sendTestPush } from '../utils/push';
 import { CloudSyncSheet } from './CloudSyncSheet';
+import { LocalBackupsSheet } from './LocalBackupsSheet';
 import { Toggle } from './Toggle';
+
+/** "hoy", "ayer", "hace 5 días" */
+function formatAgo(ts: number): string {
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(new Date(ts))) / 86_400_000);
+  if (days <= 0) return 'hoy';
+  if (days === 1) return 'ayer';
+  return `hace ${days} días`;
+}
 
 function formatLastSync(ts: number | null): string {
   if (!ts) return 'Aún no sincronizado';
@@ -163,6 +175,27 @@ export function SettingsScreen({ onLock }: Props) {
   const usage = (id: string) =>
     data.transactions.filter((t) => t.categoryId === id).length + data.recurring.filter((r) => r.categoryId === id).length;
 
+  const [backupsOpen, setBackupsOpen] = useState(false);
+  const [lastLocal, setLastLocal] = useState<{ at: number; count: number } | null>(null);
+  const [lastFile, setLastFile] = useState(() => getLastFileExport());
+
+  const refreshBackupInfo = async () => {
+    try {
+      const list = await listBackups();
+      setLastLocal(list.length ? { at: list[0].createdAt, count: list.length } : null);
+    } catch {
+      setLastLocal(null);
+    }
+    setLastFile(getLastFileExport());
+  };
+
+  useEffect(() => {
+    void refreshBackupInfo();
+  }, []);
+
+  const daysSinceFile = lastFile ? Math.floor((Date.now() - lastFile) / 86_400_000) : null;
+  const fileStale = daysSinceFile === null || daysSinceFile >= 14;
+
   const handleImport = async (file: File | undefined) => {
     if (!file) return;
     try {
@@ -171,8 +204,10 @@ export function SettingsScreen({ onLock }: Props) {
         `Se restaurarán ${imported.transactions.length} movimientos, ${imported.recurring.length} gastos fijos y ${imported.categories.length} categorías.\n\nLos datos actuales de este dispositivo se SUSTITUIRÁN. ¿Continuar?`,
       );
       if (ok) {
+        await saveBackup(data, 'before-restore').catch(() => null);
         replaceAll(imported);
         flash('Copia de seguridad restaurada correctamente.');
+        void refreshBackupInfo();
       }
     } catch (err) {
       flash((err as Error).message || 'No se pudo importar el archivo.', false);
@@ -370,11 +405,31 @@ export function SettingsScreen({ onLock }: Props) {
       <h2 className="section-title">Copia de seguridad</h2>
       <div className="card divide-y divide-ios-gray5 overflow-hidden">
         <SettingsRow
+          icon={<HardDrive size={18} />}
+          color="#5856D6"
+          label="Copias en este móvil"
+          sub={
+            lastLocal
+              ? `${lastLocal.count} ${lastLocal.count === 1 ? 'guardada' : 'guardadas'} · la última ${formatAgo(lastLocal.at)}`
+              : 'Se guardan solas una vez al día'
+          }
+          onClick={() => setBackupsOpen(true)}
+        />
+        <SettingsRow
           icon={<FileJson size={18} />}
           color="#007AFF"
-          label="Exportar copia completa (.json)"
+          label="Guardar copia en Archivos (.json)"
+          sub={daysSinceFile === null ? 'Aún no has guardado ninguna' : `La última ${formatAgo(lastFile!)}`}
+          subClass={fileStale ? 'text-[#C93400]' : undefined}
           trailing={<Download size={18} className="text-ios-gray2" />}
-          onClick={() => void exportJSON(data).catch(() => flash('No se pudo exportar.', false))}
+          onClick={() =>
+            void exportJSON(data)
+              .then((saved) => {
+                if (saved) flash('Copia guardada como archivo.');
+                setLastFile(getLastFileExport());
+              })
+              .catch(() => flash('No se pudo exportar.', false))
+          }
         />
         <SettingsRow
           icon={<FileSpreadsheet size={18} />}
@@ -403,8 +458,9 @@ export function SettingsScreen({ onLock }: Props) {
         </p>
       )}
       <p className="px-4 pt-2 text-[13px] text-ios-gray">
-        Guarda la copia .json en Archivos o iCloud Drive. Si cambias de móvil, instala la app y usa «Importar» para
-        recuperar todo (categorías, movimientos y gastos fijos).
+        Las copias del móvil se pierden si borras la app. Para tener una fuera, usa «Guardar copia en Archivos» y elige
+        «En mi iPhone» (en Android, «Descargas»); te aviso en naranja si hace más de 14 días. Para recuperar una copia
+        guardada como archivo, usa «Importar».
       </p>
 
       <div className="mt-8 flex flex-col items-center gap-1 pb-2 text-center text-[12px] text-ios-gray">
@@ -417,6 +473,14 @@ export function SettingsScreen({ onLock }: Props) {
       </div>
 
       <CategoryForm open={categoryFormOpen} onClose={() => setCategoryFormOpen(false)} editing={editingCategory} />
+      <LocalBackupsSheet
+        open={backupsOpen}
+        onClose={() => {
+          setBackupsOpen(false);
+          void refreshBackupInfo();
+        }}
+        onMessage={(text, ok = true) => flash(text, ok)}
+      />
       <CloudSyncSheet
         open={syncSheetOpen}
         onClose={() => setSyncSheetOpen(false)}
@@ -431,12 +495,16 @@ function SettingsRow({
   icon,
   color,
   label,
+  sub,
+  subClass,
   onClick,
   trailing,
 }: {
   icon: ReactNode;
   color: string;
   label: string;
+  sub?: string;
+  subClass?: string;
   onClick: () => void;
   trailing?: ReactNode;
 }) {
@@ -445,7 +513,10 @@ function SettingsRow({
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: color }}>
         {icon}
       </span>
-      <span className="min-w-0 flex-1 text-[17px]">{label}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[17px]">{label}</span>
+        {sub && <span className={`block text-[13px] leading-tight ${subClass ?? 'text-ios-gray'}`}>{sub}</span>}
+      </span>
       {trailing ?? <ChevronRight size={18} className="text-ios-gray2" />}
     </button>
   );

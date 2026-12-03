@@ -7,6 +7,7 @@ import { SummaryScreen } from './components/SummaryScreen';
 import { TabBar } from './components/TabBar';
 import { TransactionForm } from './components/TransactionForm';
 import { useAppData } from './hooks/useAppData';
+import { useAutoBackup } from './hooks/useAutoBackup';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useLock } from './hooks/useLock';
 import { usePushSync } from './hooks/usePushSync';
@@ -36,6 +37,8 @@ export default function App() {
   const showPin = !pinConfigured || locked;
   // Sincronización con la nube (solo con la app desbloqueada)
   useCloudSync(!showPin);
+  // Copia de seguridad automática dentro del móvil
+  useAutoBackup(data, !showPin);
   const pinScreen = (
     <PinScreen
       mode={pinConfigured ? 'unlock' : 'setup'}

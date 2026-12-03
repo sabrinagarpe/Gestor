@@ -9,6 +9,7 @@ import {
   verifyBiometric,
 } from '../utils/biometric';
 import { disableSyncLocal } from '../utils/cloudSync';
+import { deleteAllBackups } from '../utils/localBackups';
 import { clearPin, savePin, verifyPin } from '../utils/pin';
 import { clearData } from '../utils/storage';
 import { PinPad } from './PinPad';
@@ -157,15 +158,16 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
     return false;
   };
 
-  const handleForgot = () => {
+  const handleForgot = async () => {
     const ok = window.confirm(
-      'Si has olvidado el PIN, la única forma de volver a entrar es BORRAR TODOS LOS DATOS de la app en este dispositivo.\n\nSi tenías activada la sincronización en la nube, podrás recuperarlos después con tu contraseña de sincronización.\n\n¿Quieres borrar todo y empezar de cero?',
+      'Si has olvidado el PIN, la única forma de volver a entrar es BORRAR TODOS LOS DATOS de la app en este dispositivo, incluidas las copias guardadas en el móvil.\n\nSi tenías activada la sincronización en la nube, o guardaste una copia en Archivos, podrás recuperarlos después.\n\n¿Quieres borrar todo y empezar de cero?',
     );
     if (!ok) return;
     clearData();
     clearPin();
     disableBiometric();
     disableSyncLocal(); // la copia de la nube no se toca; se puede reconectar con su contraseña
+    await deleteAllBackups(); // si no, se podrían restaurar sin conocer el PIN
     window.location.reload();
   };
 
@@ -248,7 +250,7 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
       )}
       {bioError && <p className="mt-2 max-w-xs text-center text-[13px] text-white/85">{bioError}</p>}
       {mode === 'unlock' && (
-        <button onClick={handleForgot} className={`${bioEnabled ? 'mt-3' : 'mt-8'} h-11 px-4 text-[15px] text-white/85`}>
+        <button onClick={() => void handleForgot()} className={`${bioEnabled ? 'mt-3' : 'mt-8'} h-11 px-4 text-[15px] text-white/85`}>
           ¿Has olvidado el PIN?
         </button>
       )}
