@@ -58,6 +58,14 @@ export function parseAppData(raw: unknown): AppData | null {
     transactions: transactions.map((t) => ({ ...t, createdAt: isNum(t.createdAt) ? t.createdAt : Date.now() })),
     recurring: recurring.map((r) => ({ ...r, createdAt: isNum(r.createdAt) ? r.createdAt : Date.now() })),
     deleted,
+    ...(isObj(raw.settings) && typeof raw.settings.carryOver === 'boolean'
+      ? {
+          settings: {
+            carryOver: raw.settings.carryOver,
+            ...(isNum(raw.settings.updatedAt) ? { updatedAt: raw.settings.updatedAt } : {}),
+          },
+        }
+      : {}),
   };
 }
 

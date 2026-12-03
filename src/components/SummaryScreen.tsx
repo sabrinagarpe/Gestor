@@ -1,10 +1,10 @@
-import { ArrowUpRight, CalendarClock, ShoppingBag } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, History, ShoppingBag } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { useAppData } from '../hooks/useAppData';
 import type { YearMonth } from '../types';
 import { computeMonthSummary } from '../utils/budget';
-import { MONTHS } from '../utils/date';
+import { addMonths, MONTHS } from '../utils/date';
 import { formatEUR, percent } from '../utils/format';
 import { CategoryIcon } from './CategoryIcon';
 import { MonthSelector } from './MonthSelector';
@@ -41,10 +41,10 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
             {formatEUR(s.available)}
           </p>
           <p className="mt-0.5 text-[14px] text-ios-gray">
-            {s.income > 0
+            {s.income + s.carryIn > 0
               ? negative
                 ? `Te has pasado del presupuesto de ${MONTHS[month.month].toLowerCase()}`
-                : `Te queda el ${percent(Math.max(0, 100 - s.usedPct))} de tus ingresos`
+                : `Te queda el ${percent(Math.max(0, 100 - s.usedPct))} de ${s.carryIn !== 0 ? 'tu dinero del mes' : 'tus ingresos'}`
               : 'Registra tus ingresos del mes para calcular el presupuesto'}
           </p>
 
@@ -63,6 +63,20 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
         </div>
 
         <div className="divide-y divide-ios-gray5 border-t border-ios-gray5">
+          {s.carryIn !== 0 && (
+            <Row
+              icon={<History size={18} />}
+              color={s.carryIn > 0 ? '#5856D6' : '#FF3B30'}
+              label="Saldo del mes anterior"
+              sub={
+                s.carryIn > 0
+                  ? `Lo que te sobró en ${MONTHS[addMonths(month, -1).month].toLowerCase()}`
+                  : `Lo que te faltó en ${MONTHS[addMonths(month, -1).month].toLowerCase()}`
+              }
+              value={formatEUR(s.carryIn, true).replace('-', '−')}
+              valueClass={s.carryIn > 0 ? 'text-[#5856D6]' : 'text-ios-red'}
+            />
+          )}
           <Row
             icon={<ArrowUpRight size={18} />}
             color="#34C759"

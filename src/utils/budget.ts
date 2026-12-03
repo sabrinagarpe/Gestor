@@ -1,5 +1,5 @@
 import type { AppData, Category, RecurringExpense, YearMonth } from '../types';
-import { daysInMonth, isInMonth, toISODate, ymKey } from './date';
+import { addMonths, daysInMonth, isInMonth, toISODate, ymFromKey, ymKey } from './date';
 
 export function occursInMonth(r: RecurringExpense, ym: YearMonth): boolean {
   if (ymKey(ym) < r.startMonth) return false;
@@ -40,6 +40,8 @@ export interface CategorySlice {
 }
 
 export interface MonthSummary {
+  /** Saldo que llega del mes anterior (positivo: sobrante; negativo: déficit). 0 si está desactivado. */
+  carryIn: number;
   income: number;
   fixed: number;
   fixedPaid: number;
@@ -47,12 +49,45 @@ export interface MonthSummary {
   variable: number;
   totalExpenses: number;
   available: number;
-  /** % del ingreso ya comprometido/gastado (0-100+) */
+  /** % del dinero del mes (saldo anterior + ingresos) ya comprometido/gastado (0-100+) */
   usedPct: number;
   byCategory: CategorySlice[];
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+const MAX_CARRY_MONTHS = 600;
+
+export const isCarryOverEnabled = (data: AppData) => data.settings?.carryOver ?? true;
+
+/**
+ * Saldo arrastrado hasta el inicio del mes `ym`: se encadena mes a mes desde el primer
+ * mes con algún movimiento (ingresos − gastos fijos − gastos variables de cada mes).
+ */
+export function computeCarryIn(data: AppData, ym: YearMonth): number {
+  if (!isCarryOverEnabled(data) || data.transactions.length === 0) return 0;
+
+  const income = new Map<string, number>();
+  const variable = new Map<string, number>();
+  let firstKey = ymKey(ym);
+  for (const t of data.transactions) {
+    const key = t.date.slice(0, 7);
+    if (key < firstKey) firstKey = key;
+    const target = t.type === 'income' ? income : variable;
+    target.set(key, (target.get(key) ?? 0) + t.amount);
+  }
+
+  const targetKey = ymKey(ym);
+  let cur = ymFromKey(firstKey);
+  let carry = 0;
+  for (let i = 0; i < MAX_CARRY_MONTHS && ymKey(cur) < targetKey; i++) {
+    const key = ymKey(cur);
+    const fixed = recurringForMonth(data, cur).reduce((s, r) => s + r.amount, 0);
+    carry = round2(carry + (income.get(key) ?? 0) - (variable.get(key) ?? 0) - fixed);
+    cur = addMonths(cur, 1);
+  }
+  return carry;
+}
 
 export function computeMonthSummary(data: AppData, ym: YearMonth): MonthSummary {
   const monthTx = data.transactions.filter((t) => isInMonth(t.date, ym));
@@ -82,15 +117,19 @@ export function computeMonthSummary(data: AppData, ym: YearMonth): MonthSummary 
     .filter((s) => s.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 
+  const carryIn = computeCarryIn(data, ym);
+  const budget = carryIn + income;
+
   return {
+    carryIn,
     income: round2(income),
     fixed: round2(fixed),
     fixedPaid: round2(fixedPaid),
     fixedPending: round2(fixed - fixedPaid),
     variable: round2(variable),
     totalExpenses: round2(totalExpenses),
-    available: round2(income - totalExpenses),
-    usedPct: income > 0 ? (totalExpenses / income) * 100 : totalExpenses > 0 ? 100 : 0,
+    available: round2(budget - totalExpenses),
+    usedPct: budget > 0 ? (totalExpenses / budget) * 100 : totalExpenses > 0 ? 100 : 0,
     byCategory,
   };
 }

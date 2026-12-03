@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { AppData, Category, RecurringExpense, Transaction } from '../types';
+import type { AppData, AppSettings, Category, RecurringExpense, Transaction } from '../types';
 import { OTHER_CATEGORY_ID } from '../utils/defaults';
 import { uid } from '../utils/id';
 import { loadData, requestPersistentStorage, saveData } from '../utils/storage';
@@ -26,6 +26,13 @@ interface AppDataContextValue {
   replaceAll: (data: AppData) => void;
   /** Mezcla con los datos actuales una copia que llega de la nube (sin marcar cambios) */
   applySynced: (remote: AppData) => void;
+  updateSettings: (patch: Partial<Omit<AppSettings, 'updatedAt'>>) => void;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = { carryOver: true };
+
+export function getSettings(data: AppData): AppSettings {
+  return { ...DEFAULT_SETTINGS, ...data.settings };
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
@@ -148,6 +155,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           for (const id of keep) delete deleted[id];
           return {
             version: 1,
+            ...(next.settings ? { settings: { ...next.settings, updatedAt: now } } : {}),
             categories: next.categories.map((c) => ({ ...c, updatedAt: now })),
             transactions: next.transactions.map((t) => ({ ...t, updatedAt: now })),
             recurring: next.recurring.map((r) => ({ ...r, updatedAt: now })),
@@ -155,6 +163,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           };
         }),
       applySynced,
+      updateSettings: (patch) =>
+        setData((d) => ({
+          ...d,
+          settings: { ...DEFAULT_SETTINGS, ...d.settings, ...patch, updatedAt: stamp() },
+        })),
     }),
     [data, getCategory, applySynced],
   );

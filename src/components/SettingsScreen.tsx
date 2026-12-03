@@ -10,6 +10,7 @@ import {
   FileJson,
   FileSpreadsheet,
   Fingerprint,
+  History,
   KeyRound,
   Lock,
   Plus,
@@ -18,7 +19,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useAppData } from '../hooks/useAppData';
+import { getSettings, useAppData } from '../hooks/useAppData';
 import type { Category } from '../types';
 import { exportCSV, exportJSON, readBackupFile } from '../utils/backup';
 import {
@@ -56,7 +57,8 @@ interface Props {
 }
 
 export function SettingsScreen({ onLock }: Props) {
-  const { data, replaceAll } = useAppData();
+  const { data, replaceAll, updateSettings } = useAppData();
+  const settings = getSettings(data);
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
@@ -182,6 +184,26 @@ export function SettingsScreen({ onLock }: Props) {
   return (
     <div>
       <ScreenHeader title="Ajustes" />
+
+      {/* Presupuesto */}
+      <h2 className="section-title">Presupuesto</h2>
+      <div className="card overflow-hidden">
+        <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#5856D6] text-white">
+            <History size={18} />
+          </span>
+          <span className="min-w-0 flex-1 text-[17px] leading-tight">Pasar el saldo sobrante al mes siguiente</span>
+          <Toggle
+            checked={settings.carryOver}
+            onChange={(v) => updateSettings({ carryOver: v })}
+            label="Pasar el saldo sobrante al mes siguiente"
+          />
+        </div>
+      </div>
+      <p className="px-4 pt-2 text-[13px] text-ios-gray">
+        Lo que te sobre (o te falte) al acabar un mes se suma al presupuesto del siguiente. Útil si cobras a final de
+        mes: la nómina del 30 de noviembre contará para diciembre.
+      </p>
 
       {/* Categorías */}
       <h2 className="section-title">Categorías</h2>

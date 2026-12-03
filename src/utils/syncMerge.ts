@@ -48,8 +48,16 @@ function mergeDeleted(a: Record<string, number> = {}, b: Record<string, number> 
 export function mergeAppData(local: AppData, remote: AppData, now = Date.now()): AppData {
   const deleted = mergeDeleted(local.deleted, remote.deleted, now);
   const categories = mergeList(local.categories, remote.categories, deleted);
+  // Preferencias: gana la cambiada más recientemente
+  const settings =
+    local.settings && remote.settings
+      ? (remote.settings.updatedAt ?? 0) > (local.settings.updatedAt ?? 0)
+        ? remote.settings
+        : local.settings
+      : (local.settings ?? remote.settings);
   return {
     version: 1,
+    ...(settings ? { settings } : {}),
     // Nunca dejar la app sin categorías
     categories: categories.length ? categories : local.categories,
     transactions: mergeList(local.transactions, remote.transactions, deleted),
@@ -68,5 +76,6 @@ export function canonical(data: AppData): string {
     t: sortById(data.transactions),
     r: sortById(data.recurring),
     d: sortKeys(data.deleted),
+    s: data.settings ?? null,
   });
 }

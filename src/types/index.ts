@@ -46,11 +46,19 @@ export interface RecurringExpense {
   updatedAt?: number;
 }
 
+export interface AppSettings {
+  /** Pasar el saldo sobrante (o el déficit) de cada mes al siguiente */
+  carryOver: boolean;
+  updatedAt?: number;
+}
+
 export interface AppData {
   version: 1;
   categories: Category[];
   transactions: Transaction[];
   recurring: RecurringExpense[];
+  /** Preferencias que se sincronizan entre dispositivos (si falta, valores por defecto) */
+  settings?: AppSettings;
   /** Registros borrados: id → momento del borrado (para propagarlo al sincronizar) */
   deleted?: Record<string, number>;
 }
