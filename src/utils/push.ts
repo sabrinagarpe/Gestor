@@ -1,4 +1,5 @@
 import type { AppData, PushScheduleItem } from '../types';
+import { isAppleMobile, notificationSettingsHint } from './platform';
 
 /**
  * Notificaciones push de gastos fijos (iOS 16.4+ con la app añadida a la pantalla de inicio).
@@ -11,9 +12,7 @@ const API = '/api/push';
 
 export type PushSupport = 'ok' | 'needs-install' | 'unsupported';
 
-function isIOS(): boolean {
-  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-}
+const isIOS = isAppleMobile;
 
 function isStandalone(): boolean {
   return (
@@ -97,7 +96,7 @@ async function subscribeOnServer(sub: PushSubscription, data: AppData): Promise<
 export async function enablePush(data: AppData): Promise<void> {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
-    throw new Error('Permiso denegado. Actívalo en Ajustes del iPhone → Notificaciones → Mis Gastos.');
+    throw new Error(`Permiso denegado. ${notificationSettingsHint()}`);
   }
 
   let publicKey: string;

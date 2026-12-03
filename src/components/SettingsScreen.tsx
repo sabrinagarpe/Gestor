@@ -9,6 +9,7 @@ import {
   Trash2,
   FileJson,
   FileSpreadsheet,
+  Fingerprint,
   KeyRound,
   Lock,
   Plus,
@@ -28,6 +29,7 @@ import {
   isBiometricEnabled,
 } from '../utils/biometric';
 import { isCryptoAvailable } from '../utils/cloudCrypto';
+import { biometricTexts } from '../utils/platform';
 import { deleteCloudCopy, disableSyncLocal, getSyncStatus, requestSync, subscribeSync } from '../utils/cloudSync';
 import { disablePush, enablePush, getPushSupport, isPushEnabled, sendTestPush } from '../utils/push';
 import { CloudSyncSheet } from './CloudSyncSheet';
@@ -132,17 +134,19 @@ export function SettingsScreen({ onLock }: Props) {
     }
   };
 
+  const bio = biometricTexts();
+
   const toggleBiometric = async (next: boolean) => {
     if (!next) {
       disableBiometric();
       setBioOn(false);
-      flash('Desbloqueo con Face ID / Touch ID desactivado.');
+      flash(`Desbloqueo ${bio.with} desactivado.`);
       return;
     }
     try {
       await enableBiometric();
       setBioOn(true);
-      flash('Face ID / Touch ID activado. La próxima vez podrás desbloquear con él.');
+      flash(`Desbloqueo ${bio.with} activado. La próxima vez podrás entrar así.`);
     } catch (err) {
       const msg = biometricErrorMessage(err);
       if (msg) flash(msg, false);
@@ -316,14 +320,12 @@ export function SettingsScreen({ onLock }: Props) {
       <div className="card divide-y divide-ios-gray5 overflow-hidden">
         <div className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ios-green text-white">
-            <ScanFace size={18} />
+            {bio.icon === 'face' ? <ScanFace size={18} /> : <Fingerprint size={18} />}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[17px]">Face ID / Touch ID</span>
+            <span className="block text-[17px]">{bio.name}</span>
             {bioAvailable === false && (
-              <span className="block text-[12px] leading-tight text-ios-gray">
-                No disponible aquí (requiere iPhone con biometría y la app por HTTPS)
-              </span>
+              <span className="block text-[12px] leading-tight text-ios-gray">{bio.unavailable}</span>
             )}
           </span>
           <Toggle
@@ -331,7 +333,7 @@ export function SettingsScreen({ onLock }: Props) {
             onChange={(v) => {
               if (bioAvailable || !v) void toggleBiometric(v);
             }}
-            label="Desbloqueo con Face ID o Touch ID"
+            label={bio.name}
           />
         </div>
         <SettingsRow icon={<KeyRound size={18} />} color="#8E8E93" label="Cambiar PIN" onClick={() => setPinOpen(true)} />
@@ -339,7 +341,7 @@ export function SettingsScreen({ onLock }: Props) {
       </div>
       <p className="px-4 pt-2 text-[13px] text-ios-gray">
         La app se bloquea automáticamente cada vez que sales de ella. El PIN se guarda cifrado (hash) solo en este
-        dispositivo y siempre sirve como alternativa a Face ID / Touch ID.
+        dispositivo y siempre sirve como alternativa al desbloqueo {bio.with}.
       </p>
 
       {/* Copia de seguridad */}

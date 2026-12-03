@@ -7,6 +7,8 @@
  * Todo ocurre en el dispositivo, sin servidor. Requiere HTTPS (o localhost).
  */
 
+import { biometricTexts } from './platform';
+
 const BIO_KEY = 'gestor.bio.v1';
 
 interface StoredBio {
@@ -103,7 +105,7 @@ export async function enableBiometric(): Promise<void> {
       },
     })) as PublicKeyCredential | null;
 
-    if (!cred) throw new Error('No se pudo activar Face ID / Touch ID.');
+    if (!cred) throw new Error(`No se pudo activar ${biometricTexts().name}.`);
     const response = cred.response as AuthenticatorAttestationResponse;
     const authData = response.getAuthenticatorData?.();
     if (authData && !userVerified(authData)) throw new Error('No se verificó la biometría.');
@@ -152,7 +154,8 @@ export async function verifyBiometric(): Promise<boolean> {
 export function biometricErrorMessage(err: unknown): string | null {
   const name = (err as DOMException)?.name;
   if (name === 'NotAllowedError' || name === 'AbortError') return null;
-  if (name === 'InvalidStateError') return 'Face ID ya estaba configurado en este dispositivo.';
-  if (name === 'SecurityError') return 'Face ID solo funciona con la app servida por HTTPS.';
-  return (err as Error)?.message || 'No se pudo usar Face ID / Touch ID.';
+  const bio = biometricTexts().name;
+  if (name === 'InvalidStateError') return `${bio} ya estaba configurado en este dispositivo.`;
+  if (name === 'SecurityError') return `${bio} solo funciona con la app servida por HTTPS.`;
+  return (err as Error)?.message || `No se pudo usar ${bio}.`;
 }

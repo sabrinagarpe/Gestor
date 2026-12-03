@@ -1,4 +1,5 @@
-import { Lock, ScanFace } from 'lucide-react';
+import { Fingerprint, Lock, ScanFace } from 'lucide-react';
+import { biometricTexts } from '../utils/platform';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   biometricErrorMessage,
@@ -190,6 +191,9 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
     key = 'unlock';
   }
 
+  const bio = biometricTexts();
+  const BioIcon = bio.icon === 'face' ? ScanFace : Fingerprint;
+
   const shell =
     'pt-safe pb-safe fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-br from-[#0A84FF] to-[#5E5CE6] px-6';
 
@@ -202,19 +206,17 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
             void tryBiometric();
           }}
           className="flex flex-col items-center text-white"
-          aria-label="Desbloquear con Face ID o Touch ID"
+          aria-label={bio.use}
         >
           <span
             className={`flex h-28 w-28 items-center justify-center rounded-[32px] bg-white/20 ${
               needsTap ? '' : 'animate-pulse'
             }`}
           >
-            <ScanFace size={64} strokeWidth={1.6} />
+            <BioIcon size={64} strokeWidth={1.6} />
           </span>
           <span className="mt-6 text-[22px] font-semibold">Mis Gastos está bloqueada</span>
-          <span className="mt-1 text-[15px] text-white/80">
-            {needsTap ? 'Toca para desbloquear con Face ID' : 'Desbloqueando con Face ID…'}
-          </span>
+          <span className="mt-1 text-[15px] text-white/80">{needsTap ? bio.tapToUnlock : bio.unlocking}</span>
         </button>
         <button onClick={goToPin} className="mt-10 h-11 px-4 text-[15px] text-white/85">
           Usar PIN
@@ -241,7 +243,7 @@ export function PinScreen({ mode, onUnlocked, onPinCreated }: Props) {
           onClick={() => void tryBiometric()}
           className="mt-6 flex h-12 items-center gap-2 rounded-full bg-white/20 px-5 text-[16px] font-semibold text-white active:bg-white/35"
         >
-          <ScanFace size={22} /> Usar Face ID / Touch ID
+          <BioIcon size={22} /> {bio.use}
         </button>
       )}
       {bioError && <p className="mt-2 max-w-xs text-center text-[13px] text-white/85">{bioError}</p>}
