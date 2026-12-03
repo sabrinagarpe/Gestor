@@ -2,12 +2,13 @@ import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { Frequency, RecurringExpense, TxType, YearMonth } from '../types';
-import { cycleMonths, FREQUENCY_LABEL } from '../utils/budget';
-import { MONTHS, ymKey } from '../utils/date';
+import { cycleMonths, FREQUENCY_LABEL, totalInstallments } from '../utils/budget';
+import { MONTHS, ymFromKey, ymKey } from '../utils/date';
 import { amountToInput, parseAmount, sanitizeAmountInput } from '../utils/format';
 import { CategoryPicker } from './CategoryPicker';
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
+import { Toggle } from './Toggle';
 
 interface Props {
   open: boolean;
@@ -58,6 +59,7 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
   const [day, setDay] = useState(editing?.day ?? 1);
   const [month, setMonth] = useState(editing?.month ?? viewMonth.month + 1);
   const [startMonth, setStartMonth] = useState(editing?.startMonth ?? ymKey(viewMonth));
+  const [endMonth, setEndMonth] = useState<string | null>(editing?.endMonth ?? null);
   const [error, setError] = useState('');
 
   const amount = parseAmount(amountText);
@@ -68,6 +70,8 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
     if (!name.trim()) return setError('Escribe un nombre.');
     if (!amount) return setError('Introduce un importe válido.');
     if (!income && !categoryId) return setError('Elige una categoría.');
+    const start = startMonth || ymKey(viewMonth);
+    if (endMonth && endMonth < start) return setError('El mes de fin no puede ser anterior al de inicio.');
     const payload = {
       kind,
       name: name.trim(),
@@ -76,7 +80,8 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
       frequency,
       day,
       month: frequency === 'monthly' ? null : month,
-      startMonth: startMonth || ymKey(viewMonth),
+      startMonth: start,
+      endMonth: endMonth || null,
     };
     if (editing) updateRecurring({ ...editing, ...payload });
     else addRecurring(payload);
@@ -183,6 +188,15 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
               className="bg-transparent text-right text-ios-blue outline-none"
             />
           </label>
+          <EndMonthField
+            startMonth={startMonth || ymKey(viewMonth)}
+            value={endMonth}
+            onChange={(v) => {
+              setEndMonth(v);
+              setError('');
+            }}
+            preview={{ frequency, month: frequency === 'monthly' ? null : month, day, kind }}
+          />
         </div>
         <p className="px-1 pt-1 text-[13px] leading-snug text-ios-gray">{describeSchedule(kind, frequency, day, month)}</p>
       </div>
@@ -222,6 +236,65 @@ export function FrequencyPicker({ value, onChange }: { value: Frequency; onChang
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Fecha de fin opcional (pagos a plazos, préstamos, suscripciones con permanencia…).
+ * Muestra cuántos pagos son en total y cuándo es el último.
+ */
+export function EndMonthField({
+  startMonth,
+  value,
+  onChange,
+  preview,
+}: {
+  startMonth: string;
+  value: string | null;
+  onChange: (v: string | null) => void;
+  preview: Pick<RecurringExpense, 'frequency' | 'month' | 'day' | 'kind'>;
+}) {
+  const hasEnd = value !== null;
+  const summary = (() => {
+    if (!value || value < startMonth) return null;
+    const temp: RecurringExpense = {
+      id: 'preview', name: '', amount: 0, categoryId: '', paidStatus: {}, createdAt: 0,
+      ...preview, startMonth, endMonth: value,
+    };
+    const total = totalInstallments(temp) ?? 0;
+    if (total === 0) return 'No hay ningún pago entre esas fechas.';
+    const ym = ymFromKey(value);
+    return `${total} ${total === 1 ? 'pago' : 'pagos'} en total; el último en ${MONTHS[ym.month].toLowerCase()} de ${ym.year}.`;
+  })();
+
+  return (
+    <div className="px-1 py-1.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[17px]">Tiene fecha de fin</span>
+        <Toggle
+          checked={hasEnd}
+          onChange={(on) => onChange(on ? (value ?? startMonth) : null)}
+          label="Tiene fecha de fin"
+        />
+      </div>
+      {hasEnd && (
+        <>
+          <label className="mt-1 flex items-center justify-between gap-3">
+            <span className="text-[17px]">Termina en</span>
+            <input
+              type="month"
+              min={startMonth}
+              value={value ?? ''}
+              onChange={(e) => onChange(e.target.value || startMonth)}
+              className="bg-transparent text-right text-ios-blue outline-none"
+            />
+          </label>
+          <p className={`pt-1 text-[13px] leading-snug ${value && value < startMonth ? 'text-ios-red' : 'text-ios-gray'}`}>
+            {value && value < startMonth ? 'El mes de fin es anterior al de inicio.' : summary}
+          </p>
+        </>
+      )}
     </div>
   );
 }

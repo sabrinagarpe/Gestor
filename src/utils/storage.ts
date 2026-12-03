@@ -36,6 +36,7 @@ function isRecurring(x: unknown): x is RecurringExpense {
     isNum(x.day) &&
     (x.month === null || isNum(x.month)) &&
     isStr(x.startMonth) &&
+    (x.endMonth === undefined || x.endMonth === null || isStr(x.endMonth)) &&
     isObj(x.paidStatus)
   );
 }

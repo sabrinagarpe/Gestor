@@ -7,7 +7,7 @@ import { amountToInput, parseAmount, sanitizeAmountInput } from '../utils/format
 import { CategoryPicker } from './CategoryPicker';
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
-import { describeSchedule, FrequencyPicker } from './RecurringForm';
+import { describeSchedule, EndMonthField, FrequencyPicker } from './RecurringForm';
 import { Toggle } from './Toggle';
 
 interface Props {
@@ -51,6 +51,7 @@ function FormBody({
   const [concept, setConcept] = useState(editing?.type === 'income' ? editing.note : 'Nómina');
   const [isRecurring, setIsRecurring] = useState(false);
   const [frequency, setFrequency] = useState<Frequency>('monthly');
+  const [endMonth, setEndMonth] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const amount = parseAmount(amountText);
@@ -64,6 +65,7 @@ function FormBody({
 
     // Fijo/recurrente: va al calendario de fijos (no se apunta también como movimiento suelto)
     if (isRecurring && !editing) {
+      if (endMonth && endMonth < ymKey(ymFromISO(date))) return setError('El mes de fin no puede ser anterior al de inicio.');
       const category = data.categories.find((c) => c.id === categoryId);
       addRecurring({
         kind: type,
@@ -77,6 +79,7 @@ function FormBody({
         day: dateObj.getDate(),
         month: frequency === 'monthly' ? null : dateObj.getMonth() + 1,
         startMonth: ymKey(ymFromISO(date)),
+        endMonth,
       });
       onClose();
       return;
@@ -128,6 +131,19 @@ function FormBody({
             {describeSchedule(type, frequency, dateObj.getDate(), dateObj.getMonth() + 1)} Empieza en{' '}
             {MONTHS[dateObj.getMonth()].toLowerCase()} {dateObj.getFullYear()} y se añadirá a tus fijos.
           </p>
+          <div className="-mx-1 border-t border-ios-gray5 pt-1">
+            <EndMonthField
+              startMonth={ymKey(ymFromISO(date || todayISO()))}
+              value={endMonth}
+              onChange={setEndMonth}
+              preview={{
+                frequency,
+                month: frequency === 'monthly' ? null : dateObj.getMonth() + 1,
+                day: dateObj.getDate(),
+                kind: type,
+              }}
+            />
+          </div>
         </div>
       )}
     </div>

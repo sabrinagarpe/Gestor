@@ -1,6 +1,9 @@
 import type { AppData } from '../types';
 import { anchorMonth, cycleMonths, FREQUENCY_LABEL } from './budget';
 import { todayISO } from './date';
+
+/** "2026-12" → "12/2026" */
+const monthLabel = (key: string) => `${key.slice(5, 7)}/${key.slice(0, 4)}`;
 import { parseAppData } from './storage';
 
 /**
@@ -60,7 +63,7 @@ export async function exportCSV(data: AppData): Promise<void> {
     });
 
   if (data.recurring.length) {
-    rows.push([], ['Gastos e ingresos fijos'], ['Nombre', 'Tipo', 'Frecuencia', 'Categoría', 'Día de cobro', 'Importe (€)']);
+    rows.push([], ['Gastos e ingresos fijos'], ['Nombre', 'Tipo', 'Frecuencia', 'Categoría', 'Día de cobro', 'Desde', 'Hasta', 'Importe (€)']);
     data.recurring.forEach((r) => {
       rows.push([
         r.name,
@@ -70,6 +73,8 @@ export async function exportCSV(data: AppData): Promise<void> {
         r.frequency === 'monthly'
           ? `Día ${r.day}`
           : cycleMonths(r.frequency, anchorMonth(r)).map((m) => `${r.day}/${m}`).join(', '),
+        monthLabel(r.startMonth),
+        r.endMonth ? monthLabel(r.endMonth) : 'Sin fin',
         (r.kind === 'income' ? r.amount : -r.amount).toFixed(2).replace('.', ','),
       ]);
     });

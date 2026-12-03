@@ -64,6 +64,7 @@ export function buildSchedule(data: AppData): PushScheduleItem[] {
       month: r.frequency === 'monthly' ? null : anchorMonth(r),
       period: FREQUENCY_MONTHS[r.frequency],
       startMonth: r.startMonth,
+      endMonth: r.endMonth ?? null,
     }));
 }
 

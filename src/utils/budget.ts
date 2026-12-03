@@ -21,10 +21,34 @@ export function cycleMonths(frequency: Frequency, anchor: number): number[] {
 }
 
 export function occursInMonth(r: RecurringExpense, ym: YearMonth): boolean {
-  if (ymKey(ym) < r.startMonth) return false;
+  const key = ymKey(ym);
+  if (key < r.startMonth) return false;
+  if (r.endMonth && key > r.endMonth) return false;
   const step = FREQUENCY_MONTHS[r.frequency] ?? 1;
   if (step === 1) return true;
   return (((ym.month + 1 - anchorMonth(r)) % step) + step) % step === 0;
+}
+
+/** Meses (YYYY-MM) en los que toca entre el inicio y el fin, ambos incluidos (máx. 600) */
+function occurrenceKeys(r: RecurringExpense, untilKey: string): string[] {
+  const out: string[] = [];
+  let cur = ymFromKey(r.startMonth);
+  for (let i = 0; i < 600 && ymKey(cur) <= untilKey; i++) {
+    if (occursInMonth(r, cur)) out.push(ymKey(cur));
+    cur = addMonths(cur, 1);
+  }
+  return out;
+}
+
+/** Nº total de pagos de un fijo con fecha de fin (null si no tiene fin) */
+export function totalInstallments(r: RecurringExpense): number | null {
+  return r.endMonth ? occurrenceKeys(r, r.endMonth).length : null;
+}
+
+/** Qué plazo es el del mes `ym` (1 = el primero); null si no aplica */
+export function installmentNumber(r: RecurringExpense, ym: YearMonth): number | null {
+  if (!r.endMonth || !occursInMonth(r, ym)) return null;
+  return occurrenceKeys(r, ymKey(ym)).length;
 }
 
 /** Día real de cobro (si el día no existe en el mes, el último día) */

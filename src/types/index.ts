@@ -44,6 +44,8 @@ export interface RecurringExpense {
   month: number | null;
   /** Primer mes en el que computa (YYYY-MM) */
   startMonth: string;
+  /** Último mes en el que computa (YYYY-MM), p. ej. el último plazo; null o ausente = sin fin */
+  endMonth?: string | null;
   /** Estado manual por mes: clave YYYY-MM → pagado (true) / pendiente (false) */
   paidStatus: Record<string, boolean>;
   createdAt: number;
@@ -82,6 +84,7 @@ export interface PushScheduleItem {
   /** Cada cuántos meses se repite (1, 3, 6 o 12). Si falta: 1 si month es null, 12 si no. */
   period?: number;
   startMonth: string;
+  endMonth?: string | null;
 }
 
 export type TabId ='summary' | 'calendar' | 'history' | 'settings';

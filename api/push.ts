@@ -100,7 +100,8 @@ export function dueItems(schedule: PushScheduleItem[], date: { y: number; m: num
     // Cada cuántos meses (versiones antiguas: mensual si no hay mes, anual si lo hay)
     const period = s.period ?? (s.month === null ? 1 : 12);
     const inCycle = period === 1 || s.month === null || (((date.m - s.month) % period) + period) % period === 0;
-    return key >= s.startMonth && inCycle && Math.min(s.day, daysInMonth) === date.d;
+    const ended = !!s.endMonth && key > s.endMonth;
+    return key >= s.startMonth && !ended && inCycle && Math.min(s.day, daysInMonth) === date.d;
   });
 }
 
@@ -192,6 +193,7 @@ function parseSchedule(x: unknown): PushScheduleItem[] {
       month: s.month === null || s.month === undefined ? null : Math.min(12, Math.max(1, Math.round(Number(s.month)))),
       period: [1, 3, 6, 12].includes(Number(s.period)) ? Number(s.period) : undefined,
       startMonth: /^\d{4}-\d{2}$/.test(String(s.startMonth)) ? String(s.startMonth) : '1970-01',
+      endMonth: /^\d{4}-\d{2}$/.test(String(s.endMonth)) ? String(s.endMonth) : null,
     }));
 }
 

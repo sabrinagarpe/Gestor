@@ -2,7 +2,16 @@ import { ArrowUpRight, CalendarClock, Check, Clock, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { RecurringExpense, YearMonth } from '../types';
-import { dueDay, FREQUENCY_LABEL, isManualStatus, isPaid, isRecurringIncome, recurringForMonth } from '../utils/budget';
+import {
+  dueDay,
+  FREQUENCY_LABEL,
+  installmentNumber,
+  isManualStatus,
+  isPaid,
+  isRecurringIncome,
+  recurringForMonth,
+  totalInstallments,
+} from '../utils/budget';
 import { daysInMonth, mondayIndex, MONTHS_SHORT, pad, sameYearMonth, currentYearMonth, WEEKDAYS_SHORT, ymKey } from '../utils/date';
 import { formatEUR } from '../utils/format';
 import { CategoryBadge } from './CategoryIcon';
@@ -218,6 +227,20 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                           <CategoryBadge category={cat} />
                         )}
                         <span className="text-[12px] text-ios-gray">{FREQUENCY_LABEL[r.frequency]}</span>
+                        {(() => {
+                          const n = installmentNumber(r, month);
+                          const total = totalInstallments(r);
+                          if (!n || !total) return null;
+                          return (
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
+                                n === total ? 'bg-ios-blue/15 text-ios-blue' : 'bg-ios-gray6 text-ios-gray'
+                              }`}
+                            >
+                              {n === total ? `Último plazo (${n}/${total})` : `Plazo ${n} de ${total}`}
+                            </span>
+                          );
+                        })()}
                       </span>
                     </span>
                   </button>
