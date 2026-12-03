@@ -4,7 +4,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { useAppData } from '../hooks/useAppData';
 import type { YearMonth } from '../types';
 import { computeMonthSummary } from '../utils/budget';
-import { addMonths, MONTHS } from '../utils/date';
+import { addMonths, currentYearMonth, MONTHS, sameYearMonth, ymKey } from '../utils/date';
 import { formatEUR, percent } from '../utils/format';
 import { CategoryIcon } from './CategoryIcon';
 import { MonthSelector } from './MonthSelector';
@@ -20,9 +20,33 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
   const { data } = useAppData();
   const s = useMemo(() => computeMonthSummary(data, month), [data, month]);
 
+  const current = currentYearMonth();
+  const isCurrent = sameYearMonth(month, current);
+  const isPast = ymKey(month) < ymKey(current);
+  const monthName = MONTHS[month.month].toLowerCase();
+
   const negative = s.available < 0;
-  const barPct = Math.min(100, s.usedPct);
   const barColor = s.usedPct >= 100 ? '#FF3B30' : s.usedPct >= 80 ? '#FF9500' : '#34C759';
+  // En el mes actual la barra distingue lo ya gastado (sólido) de lo que falta por pasar (claro)
+  const solidPct = Math.min(100, isCurrent ? s.spentPct : s.usedPct);
+  const pendingPct = isCurrent ? Math.max(0, Math.min(100, s.usedPct) - solidPct) : 0;
+
+  const pendingParts = [
+    s.fixedPending > 0 && `−${formatEUR(s.fixedPending)} de fijos`,
+    s.pendingVariable > 0 && `−${formatEUR(s.pendingVariable)} de otros gastos`,
+    s.pendingIncome > 0 && `+${formatEUR(s.pendingIncome)} de ingresos`,
+  ].filter(Boolean) as string[];
+
+  const hasMoney = s.income + s.carryIn > 0;
+  const summaryLine = !hasMoney
+    ? 'Registra tus ingresos del mes para calcular el presupuesto'
+    : negative
+      ? isPast
+        ? `Te pasaste del presupuesto de ${monthName}`
+        : `Al final de ${monthName} te pasarás del presupuesto`
+      : `${isPast ? 'Te sobró' : 'Te quedará'} el ${percent(Math.max(0, 100 - s.usedPct))} de ${
+          s.carryIn !== 0 ? 'tu dinero del mes' : 'tus ingresos'
+        }`;
 
   return (
     <div className="space-y-4">
@@ -32,32 +56,63 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
       {/* Balance y presupuesto */}
       <section className="card overflow-hidden">
         <div className="px-5 pb-4 pt-5">
-          <p className="text-[13px] font-medium uppercase tracking-wide text-ios-gray">Presupuesto disponible real</p>
-          <p
-            className={`tabular mt-1 text-[40px] font-bold leading-tight tracking-tight ${
-              negative ? 'text-ios-red' : 'text-ios-label'
-            }`}
-          >
-            {formatEUR(s.available)}
-          </p>
-          <p className="mt-0.5 text-[14px] text-ios-gray">
-            {s.income + s.carryIn > 0
-              ? negative
-                ? `Te has pasado del presupuesto de ${MONTHS[month.month].toLowerCase()}`
-                : `Te queda el ${percent(Math.max(0, 100 - s.usedPct))} de ${s.carryIn !== 0 ? 'tu dinero del mes' : 'tus ingresos'}`
-              : 'Registra tus ingresos del mes para calcular el presupuesto'}
-          </p>
+          {isCurrent ? (
+            <>
+              <p className="text-[13px] font-medium uppercase tracking-wide text-ios-gray">Saldo actual</p>
+              <p
+                className={`tabular mt-1 text-[40px] font-bold leading-tight tracking-tight ${
+                  s.currentBalance < 0 ? 'text-ios-red' : 'text-ios-label'
+                }`}
+              >
+                {formatEUR(s.currentBalance)}
+              </p>
+              <p className="mt-0.5 text-[14px] text-ios-gray">Con lo cobrado y pagado hasta hoy</p>
 
-          <div className="mt-4">
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-ios-gray6">
-              <div
-                className="h-full rounded-full transition-[width] duration-500"
-                style={{ width: `${barPct}%`, backgroundColor: barColor }}
-              />
+              <div className="mt-4 rounded-xl bg-ios-gray6 px-4 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-[15px] font-medium">Previsto a fin de mes</span>
+                  <span className={`tabular text-[20px] font-bold ${negative ? 'text-ios-red' : 'text-ios-label'}`}>
+                    {formatEUR(s.available)}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[13px] leading-snug text-ios-gray">
+                  {pendingParts.length ? `Falta por pasar: ${pendingParts.join(' · ')}` : 'No queda nada pendiente este mes'}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-[13px] font-medium uppercase tracking-wide text-ios-gray">
+                {isPast ? 'Saldo final del mes' : 'Previsto para el mes'}
+              </p>
+              <p
+                className={`tabular mt-1 text-[40px] font-bold leading-tight tracking-tight ${
+                  negative ? 'text-ios-red' : 'text-ios-label'
+                }`}
+              >
+                {formatEUR(s.available)}
+              </p>
+            </>
+          )}
+          <p className={`text-[14px] text-ios-gray ${isCurrent ? 'mt-3' : 'mt-0.5'}`}>{summaryLine}</p>
+
+          <div className="mt-3">
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-ios-gray6">
+              <div className="h-full transition-[width] duration-500" style={{ width: `${solidPct}%`, backgroundColor: barColor }} />
+              {pendingPct > 0 && (
+                <div
+                  className="h-full transition-[width] duration-500"
+                  style={{ width: `${pendingPct}%`, backgroundColor: barColor, opacity: 0.35 }}
+                />
+              )}
             </div>
-            <div className="mt-1.5 flex justify-between text-[12px] text-ios-gray">
-              <span>Gastado y comprometido: {percent(s.usedPct)}</span>
-              <span className="tabular">{formatEUR(s.totalExpenses)}</span>
+            <div className="mt-1.5 flex justify-between gap-2 text-[12px] text-ios-gray">
+              <span>
+                {isCurrent
+                  ? `Gastado ${percent(s.spentPct)} · comprometido ${percent(s.usedPct)}`
+                  : `Gastado y comprometido: ${percent(s.usedPct)}`}
+              </span>
+              <span className="tabular shrink-0">{formatEUR(s.totalExpenses)}</span>
             </div>
           </div>
         </div>

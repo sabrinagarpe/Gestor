@@ -48,10 +48,24 @@ export interface MonthSummary {
   fixedPending: number;
   variable: number;
   totalExpenses: number;
+  /** Previsto a fin de mes: saldo anterior + todos los ingresos − todos los gastos del mes */
   available: number;
   /** % del dinero del mes (saldo anterior + ingresos) ya comprometido/gastado (0-100+) */
   usedPct: number;
   byCategory: CategorySlice[];
+
+  // ---- Lo ocurrido hasta hoy (incluido)
+  /** Ingresos con fecha hasta hoy */
+  incomeToDate: number;
+  /** Gastos variables con fecha hasta hoy */
+  variableToDate: number;
+  /** Saldo actual: saldo anterior + ingresos hasta hoy − fijos pagados − variables hasta hoy */
+  currentBalance: number;
+  /** Lo que queda por pasar este mes (para explicar la diferencia entre ambos saldos) */
+  pendingIncome: number;
+  pendingVariable: number;
+  /** % del dinero del mes ya gastado de verdad (para la barra) */
+  spentPct: number;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -89,15 +103,22 @@ export function computeCarryIn(data: AppData, ym: YearMonth): number {
   return carry;
 }
 
-export function computeMonthSummary(data: AppData, ym: YearMonth): MonthSummary {
+export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Date()): MonthSummary {
+  const todayISO = toISODate(today);
+  const sum = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0);
+
   const monthTx = data.transactions.filter((t) => isInMonth(t.date, ym));
-  const income = monthTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const incomeTx = monthTx.filter((t) => t.type === 'income');
+  const income = sum(incomeTx);
+  const incomeToDate = sum(incomeTx.filter((t) => t.date <= todayISO));
   const variableTx = monthTx.filter((t) => t.type === 'expense');
-  const variable = variableTx.reduce((s, t) => s + t.amount, 0);
+  const variable = sum(variableTx);
+  const variableToDate = sum(variableTx.filter((t) => t.date <= todayISO));
 
   const recurring = recurringForMonth(data, ym);
-  const fixed = recurring.reduce((s, r) => s + r.amount, 0);
-  const fixedPaid = recurring.filter((r) => isPaid(r, ym)).reduce((s, r) => s + r.amount, 0);
+  const fixed = sum(recurring);
+  // Pagado = ya llegó su día o se marcó a mano como pagado en el calendario
+  const fixedPaid = sum(recurring.filter((r) => isPaid(r, ym, today)));
 
   const totals = new Map<string, number>();
   for (const t of variableTx) {
@@ -119,8 +140,15 @@ export function computeMonthSummary(data: AppData, ym: YearMonth): MonthSummary 
 
   const carryIn = computeCarryIn(data, ym);
   const budget = carryIn + income;
+  const spentToDate = fixedPaid + variableToDate;
 
   return {
+    incomeToDate: round2(incomeToDate),
+    variableToDate: round2(variableToDate),
+    currentBalance: round2(carryIn + incomeToDate - spentToDate),
+    pendingIncome: round2(income - incomeToDate),
+    pendingVariable: round2(variable - variableToDate),
+    spentPct: budget > 0 ? (spentToDate / budget) * 100 : spentToDate > 0 ? 100 : 0,
     carryIn,
     income: round2(income),
     fixed: round2(fixed),
