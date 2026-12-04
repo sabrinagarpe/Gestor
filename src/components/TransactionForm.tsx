@@ -64,8 +64,9 @@ function FormBody({
 
     if (type === 'expense' && !categoryId) return setError('Elige una categoría.');
 
-    // Fijo/recurrente: va al calendario de fijos (no se apunta también como movimiento suelto)
-    if (isRecurring && !editing) {
+    // Fijo/recurrente: va al calendario de fijos (no se apunta también como movimiento suelto).
+    // Si se está editando un movimiento ya apuntado, se convierte: pasa a fijos y sale del historial.
+    if (isRecurring) {
       if (endMonth && endMonth < ymKey(ymFromISO(date))) return setError('El mes de fin no puede ser anterior al de inicio.');
       const category = data.categories.find((c) => c.id === categoryId);
       addRecurring({
@@ -83,6 +84,7 @@ function FormBody({
         endMonth,
         variableAmount,
       });
+      if (editing) deleteTransaction(editing.id);
       onClose();
       return;
     }
@@ -109,7 +111,7 @@ function FormBody({
 
   const isIncome = type === 'income';
 
-  const recurringBlock = !editing && (
+  const recurringBlock = (
     <div className="card overflow-hidden">
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-3">
@@ -118,7 +120,9 @@ function FormBody({
           >
             <CalendarClock size={18} />
           </span>
-          <span className="text-[17px]">{isIncome ? 'Ingreso fijo / recurrente' : 'Gasto fijo / recurrente'}</span>
+          <span className="text-[17px] leading-tight">
+            {editing ? 'Convertir en fijo / recurrente' : isIncome ? 'Ingreso fijo / recurrente' : 'Gasto fijo / recurrente'}
+          </span>
         </div>
         <Toggle
           checked={isRecurring}
@@ -132,6 +136,7 @@ function FormBody({
           <p className="text-[14px] leading-snug text-ios-gray">
             {describeSchedule(type, frequency, dateObj.getDate(), dateObj.getMonth() + 1)} Empieza en{' '}
             {MONTHS[dateObj.getMonth()].toLowerCase()} {dateObj.getFullYear()} y se añadirá a tus fijos.
+            {editing && ' Este movimiento saldrá del historial para no contarlo dos veces.'}
           </p>
           <div className="-mx-4 border-t border-ios-gray5">
             <VariableAmountToggle checked={variableAmount} onChange={setVariableAmount} income={isIncome} />
@@ -265,7 +270,9 @@ function FormBody({
 
       <button onClick={save} disabled={!amount} className="btn-primary">
         {editing
-          ? 'Guardar cambios'
+          ? isRecurring
+            ? 'Convertir en fijo'
+            : 'Guardar cambios'
           : isIncome
             ? isRecurring
               ? 'Añadir ingreso fijo'
