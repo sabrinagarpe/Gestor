@@ -19,7 +19,7 @@ interface Props {
   defaultDate?: string;
 }
 
-const INCOME_CONCEPTS = ['Nómina', 'Extra', 'Paga extra', 'Bizum', 'Devolución'];
+const INCOME_CONCEPTS = ['Nómina', 'Ingreso', 'Extra', 'Paga extra', 'Bizum', 'Devolución'];
 
 export function TransactionForm({ open, onClose, editing, defaultDate }: Props) {
   // Se remonta (key) cada vez que se abre, así el estado inicial siempre está limpio
