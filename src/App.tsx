@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CalendarScreen } from './components/CalendarScreen';
 import { HistoryScreen } from './components/HistoryScreen';
 import { PinScreen } from './components/PinScreen';
+import { PullToRefresh } from './components/PullToRefresh';
 import { SettingsScreen } from './components/SettingsScreen';
 import { SummaryScreen } from './components/SummaryScreen';
 import { TabBar } from './components/TabBar';
@@ -81,6 +82,8 @@ export default function App() {
           <SettingsScreen onLock={lock} lockEnabled={lockEnabled} onLockEnabledChange={setLockEnabled} />
         )}
       </main>
+
+      <PullToRefresh active={!showPin} />
 
       <TabBar active={tab} onChange={setTab} onAdd={openNew} />
 
