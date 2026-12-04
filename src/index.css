@@ -16,7 +16,23 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: none;
-  overflow-x: hidden;
+  /*
+   * «clip» corta lo que sobresalga por los lados SIN convertir html/body en contenedores con
+   * desplazamiento propio. Con «overflow-x: hidden» en ambos, Chrome (sobre todo en Android)
+   * dejaba la página sin desplazamiento táctil: solo se podía mover haciendo zoom.
+   */
+  overflow-x: clip;
+}
+
+/* Navegadores sin «clip» (Safari < 16): se recorta en el contenedor de la app, no en html/body */
+@supports not (overflow: clip) {
+  html,
+  body {
+    overflow-x: visible;
+  }
+  #root {
+    overflow-x: hidden;
+  }
 }
 
 body {
