@@ -96,14 +96,22 @@ export function tomorrowIn(tz: string, now = new Date()): { y: number; m: number
 export function dueItems(schedule: PushScheduleItem[], date: { y: number; m: number; d: number }): PushScheduleItem[] {
   const key = `${date.y}-${pad(date.m)}`;
   const daysInMonth = new Date(Date.UTC(date.y, date.m, 0)).getUTCDate();
-  return schedule.filter((s) => {
-    // Cada cuántos meses (versiones antiguas: mensual si no hay mes, anual si lo hay)
-    const period = s.period ?? (s.month === null ? 1 : 12);
-    const inCycle = period === 1 || s.month === null || (((date.m - s.month) % period) + period) % period === 0;
-    const ended = !!s.endMonth && key > s.endMonth;
-    return key >= s.startMonth && !ended && inCycle && Math.min(s.day, daysInMonth) === date.d;
-  });
+  return schedule
+    .filter((s) => {
+      // Cada cuántos meses (versiones antiguas: mensual si no hay mes, anual si lo hay)
+      const period = s.period ?? (s.month === null ? 1 : 12);
+      const inCycle = period === 1 || s.month === null || (((date.m - s.month) % period) + period) % period === 0;
+      const ended = !!s.endMonth && key > s.endMonth;
+      return key >= s.startMonth && !ended && inCycle && Math.min(s.day, daysInMonth) === date.d;
+    })
+    .map((s) => {
+      // Importe variable: el real de ese mes si ya se apuntó; si no, el aproximado
+      const actual = s.actualAmounts?.[key];
+      return actual === undefined ? s : { ...s, amount: actual, approx: false };
+    });
 }
+
+const money = (i: PushScheduleItem) => `${i.approx ? '≈ ' : ''}${formatEUR(i.amount)}`;
 
 function formatEUR(n: number): string {
   const [i, dec] = Math.abs(n).toFixed(2).split('.');
@@ -112,12 +120,13 @@ function formatEUR(n: number): string {
 
 export function buildMessage(items: PushScheduleItem[]): { title: string; body: string } {
   if (items.length === 1) {
-    return { title: `Mañana se cobra: ${items[0].name}`, body: `${formatEUR(items[0].amount)} · gasto fijo programado` };
+    return { title: `Mañana se cobra: ${items[0].name}`, body: `${money(items[0])} · gasto fijo programado` };
   }
   const total = items.reduce((s, i) => s + i.amount, 0);
+  const anyApprox = items.some((i) => i.approx);
   return {
-    title: `Mañana tienes ${items.length} cobros (${formatEUR(total)})`,
-    body: items.map((i) => `${i.name}: ${formatEUR(i.amount)}`).join(' · '),
+    title: `Mañana tienes ${items.length} cobros (${anyApprox ? '≈ ' : ''}${formatEUR(total)})`,
+    body: items.map((i) => `${i.name}: ${money(i)}`).join(' · '),
   };
 }
 
@@ -194,7 +203,19 @@ function parseSchedule(x: unknown): PushScheduleItem[] {
       period: [1, 3, 6, 12].includes(Number(s.period)) ? Number(s.period) : undefined,
       startMonth: /^\d{4}-\d{2}$/.test(String(s.startMonth)) ? String(s.startMonth) : '1970-01',
       endMonth: /^\d{4}-\d{2}$/.test(String(s.endMonth)) ? String(s.endMonth) : null,
+      approx: s.approx === true,
+      actualAmounts: parseActualAmounts(s.actualAmounts),
     }));
+}
+
+/** Importes reales por mes (YYYY-MM → número); como mucho 36 meses */
+function parseActualAmounts(x: unknown): Record<string, number> | undefined {
+  if (!isObj(x)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(x).slice(-36)) {
+    if (/^\d{4}-\d{2}$/.test(k) && typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- handlers

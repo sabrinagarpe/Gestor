@@ -60,6 +60,7 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
   const [month, setMonth] = useState(editing?.month ?? viewMonth.month + 1);
   const [startMonth, setStartMonth] = useState(editing?.startMonth ?? ymKey(viewMonth));
   const [endMonth, setEndMonth] = useState<string | null>(editing?.endMonth ?? null);
+  const [variableAmount, setVariableAmount] = useState(editing?.variableAmount ?? false);
   const [error, setError] = useState('');
 
   const amount = parseAmount(amountText);
@@ -82,6 +83,7 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
       month: frequency === 'monthly' ? null : month,
       startMonth: start,
       endMonth: endMonth || null,
+      variableAmount,
     };
     if (editing) updateRecurring({ ...editing, ...payload });
     else addRecurring(payload);
@@ -122,7 +124,7 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
           className="h-[52px] w-full bg-transparent px-4 outline-none placeholder:text-ios-gray2"
         />
         <label className="flex items-center gap-2 px-4">
-          <span className="shrink-0 text-[17px]">Importe</span>
+          <span className="shrink-0 text-[17px]">{variableAmount ? 'Importe aprox.' : 'Importe'}</span>
           <input
             inputMode="decimal"
             placeholder="0,00"
@@ -137,6 +139,7 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
           />
           <span className="text-ios-gray">€</span>
         </label>
+        <VariableAmountToggle checked={variableAmount} onChange={setVariableAmount} income={income} />
       </div>
 
       {!income && (
@@ -294,6 +297,37 @@ export function EndMonthField({
             {value && value < startMonth ? 'El mes de fin es anterior al de inicio.' : summary}
           </p>
         </>
+      )}
+    </div>
+  );
+}
+
+/** «Importe variable»: para fijos cuyo importe cambia cada mes (luz, agua, gas…) */
+export function VariableAmountToggle({
+  checked,
+  onChange,
+  income,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  income: boolean;
+}) {
+  return (
+    <div className="px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[17px] leading-tight">
+          Importe variable
+          <span className="block text-[12px] text-ios-gray">
+            {income ? 'Ej.: comisiones, horas extra' : 'Ej.: luz, agua, gas, teléfono'}
+          </span>
+        </span>
+        <Toggle checked={checked} onChange={onChange} label="Importe variable" />
+      </div>
+      {checked && (
+        <p className="pt-1.5 text-[13px] leading-snug text-ios-gray">
+          Pon un importe aproximado. Cuenta en el presupuesto con «≈» hasta que, cada mes, apuntes el importe real
+          desde la pestaña Fijos.
+        </p>
       )}
     </div>
   );

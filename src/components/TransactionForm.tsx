@@ -7,7 +7,7 @@ import { amountToInput, parseAmount, sanitizeAmountInput } from '../utils/format
 import { CategoryPicker } from './CategoryPicker';
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
-import { describeSchedule, EndMonthField, FrequencyPicker } from './RecurringForm';
+import { describeSchedule, EndMonthField, FrequencyPicker, VariableAmountToggle } from './RecurringForm';
 import { Toggle } from './Toggle';
 
 interface Props {
@@ -52,6 +52,7 @@ function FormBody({
   const [isRecurring, setIsRecurring] = useState(false);
   const [frequency, setFrequency] = useState<Frequency>('monthly');
   const [endMonth, setEndMonth] = useState<string | null>(null);
+  const [variableAmount, setVariableAmount] = useState(false);
   const [error, setError] = useState('');
 
   const amount = parseAmount(amountText);
@@ -80,6 +81,7 @@ function FormBody({
         month: frequency === 'monthly' ? null : dateObj.getMonth() + 1,
         startMonth: ymKey(ymFromISO(date)),
         endMonth,
+        variableAmount,
       });
       onClose();
       return;
@@ -131,6 +133,9 @@ function FormBody({
             {describeSchedule(type, frequency, dateObj.getDate(), dateObj.getMonth() + 1)} Empieza en{' '}
             {MONTHS[dateObj.getMonth()].toLowerCase()} {dateObj.getFullYear()} y se añadirá a tus fijos.
           </p>
+          <div className="-mx-4 border-t border-ios-gray5">
+            <VariableAmountToggle checked={variableAmount} onChange={setVariableAmount} income={isIncome} />
+          </div>
           <div className="-mx-1 border-t border-ios-gray5 pt-1">
             <EndMonthField
               startMonth={ymKey(ymFromISO(date || todayISO()))}

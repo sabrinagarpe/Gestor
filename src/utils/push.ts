@@ -65,6 +65,7 @@ export function buildSchedule(data: AppData): PushScheduleItem[] {
       period: FREQUENCY_MONTHS[r.frequency],
       startMonth: r.startMonth,
       endMonth: r.endMonth ?? null,
+      ...(r.variableAmount ? { approx: true, actualAmounts: r.actualAmounts ?? {} } : {}),
     }));
 }
 

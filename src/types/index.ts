@@ -46,6 +46,10 @@ export interface RecurringExpense {
   startMonth: string;
   /** Último mes en el que computa (YYYY-MM), p. ej. el último plazo; null o ausente = sin fin */
   endMonth?: string | null;
+  /** Importe variable (luz, agua, gas…): `amount` es el aproximado y cada mes puede tener su importe real */
+  variableAmount?: boolean;
+  /** Importe real por mes (clave YYYY-MM) para los fijos de importe variable */
+  actualAmounts?: Record<string, number>;
   /** Estado manual por mes: clave YYYY-MM → pagado (true) / pendiente (false) */
   paidStatus: Record<string, boolean>;
   createdAt: number;
@@ -85,6 +89,9 @@ export interface PushScheduleItem {
   period?: number;
   startMonth: string;
   endMonth?: string | null;
+  /** Importe variable: el aviso muestra «≈» salvo que ya haya importe real de ese mes */
+  approx?: boolean;
+  actualAmounts?: Record<string, number>;
 }
 
 export type TabId ='summary' | 'calendar' | 'history' | 'settings';

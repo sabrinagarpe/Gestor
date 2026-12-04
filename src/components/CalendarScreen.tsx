@@ -3,17 +3,20 @@ import { useMemo, useState } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { RecurringExpense, YearMonth } from '../types';
 import {
+  amountFor,
   dueDay,
   FREQUENCY_LABEL,
   installmentNumber,
   isManualStatus,
   isPaid,
+  isEstimated,
   isRecurringIncome,
   recurringForMonth,
   totalInstallments,
 } from '../utils/budget';
-import { daysInMonth, mondayIndex, MONTHS_SHORT, pad, sameYearMonth, currentYearMonth, WEEKDAYS_SHORT, ymKey } from '../utils/date';
-import { formatEUR } from '../utils/format';
+import { daysInMonth, mondayIndex, MONTHS, MONTHS_SHORT, pad, sameYearMonth, currentYearMonth, WEEKDAYS_SHORT, ymKey } from '../utils/date';
+import { amountToInput, formatEUR, parseAmount, sanitizeAmountInput } from '../utils/format';
+import { Sheet } from './Sheet';
 import { CategoryBadge } from './CategoryIcon';
 import { MonthSelector } from './MonthSelector';
 import { RecurringForm } from './RecurringForm';
@@ -27,6 +30,7 @@ interface Props {
 export function CalendarScreen({ month, onMonthChange }: Props) {
   const { data, getCategory, setRecurringPaid } = useAppData();
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [actualFor, setActualFor] = useState<RecurringExpense | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringExpense | null>(null);
 
@@ -44,13 +48,14 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
     return map;
   }, [items, month]);
 
-  const sum = (xs: RecurringExpense[]) => xs.reduce((s, r) => s + r.amount, 0);
+  const sum = (xs: RecurringExpense[]) => xs.reduce((s, r) => s + amountFor(r, month), 0);
   const expenses = items.filter((r) => !isRecurringIncome(r));
   const incomes = items.filter(isRecurringIncome);
   const total = sum(expenses);
   const paid = sum(expenses.filter((r) => isPaid(r, month, today)));
   const incomeTotal = sum(incomes);
   const incomeReceived = sum(incomes.filter((r) => isPaid(r, month, today)));
+  const estimatedTotal = sum(expenses.filter((r) => isEstimated(r, month)));
   const colorOf = (r: RecurringExpense) => (isRecurringIncome(r) ? INCOME_COLOR : getCategory(r.categoryId)?.color ?? '#8E8E93');
 
   const firstOffset = mondayIndex(new Date(month.year, month.month, 1));
@@ -149,6 +154,11 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
         <Stat label="Pagado" value={formatEUR(paid)} color="text-ios-green" />
         <Stat label="Pendiente" value={formatEUR(total - paid)} color="text-ios-orange" />
       </section>
+      {estimatedTotal > 0 && (
+        <p className="-mt-2 px-1 text-[12px] leading-snug text-ios-gray">
+          Incluye ≈ {formatEUR(estimatedTotal)} de importes variables aún sin confirmar.
+        </p>
+      )}
       {incomeTotal > 0 && (
         <section className="card flex items-center gap-3 px-4 py-3">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ios-green text-white">
@@ -245,9 +255,14 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                     </span>
                   </button>
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className={`tabular text-[16px] font-semibold ${income ? 'text-[#248A3D]' : ''}`}>
+                    <span
+                      className={`tabular text-[16px] font-semibold ${income ? 'text-[#248A3D]' : ''} ${
+                        isEstimated(r, month) ? 'opacity-60' : ''
+                      }`}
+                    >
+                      {isEstimated(r, month) ? '≈ ' : ''}
                       {income ? '+' : ''}
-                      {formatEUR(r.amount)}
+                      {formatEUR(amountFor(r, month))}
                     </span>
                     <button
                       onClick={() => togglePaid(r)}
@@ -260,6 +275,11 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
                       {paidNow ? (income ? 'Cobrado' : 'Pagado') : 'Pendiente'}
                       {manual && <span className="ml-0.5 h-1 w-1 rounded-full bg-current" />}
                     </button>
+                    {r.variableAmount && (
+                      <button onClick={() => setActualFor(r)} className="text-[12px] font-semibold text-ios-blue">
+                        {isEstimated(r, month) ? 'Poner importe real' : 'Cambiar importe'}
+                      </button>
+                    )}
                   </div>
                 </li>
               );
@@ -272,6 +292,7 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
       </section>
 
       <RecurringForm open={formOpen} onClose={() => setFormOpen(false)} editing={editing} viewMonth={month} />
+      <ActualAmountSheet recurring={actualFor} month={month} onClose={() => setActualFor(null)} />
     </div>
   );
 }
@@ -283,6 +304,68 @@ function Stat({ label, value, color = 'text-ios-label' }: { label: string; value
     <div className="card px-3 py-2.5">
       <p className="text-[11px] font-medium uppercase tracking-wide text-ios-gray">{label}</p>
       <p className={`tabular mt-0.5 truncate text-[15px] font-semibold ${color}`}>{value}</p>
+    </div>
+  );
+}
+
+/** Importe real de un fijo de importe variable para un mes concreto (p. ej. la factura de la luz) */
+function ActualAmountSheet({
+  recurring,
+  month,
+  onClose,
+}: {
+  recurring: RecurringExpense | null;
+  month: YearMonth;
+  onClose: () => void;
+}) {
+  return recurring ? (
+    <Sheet open title={recurring.name} onClose={onClose}>
+      <ActualAmountBody key={recurring.id + ymKey(month)} recurring={recurring} month={month} onClose={onClose} />
+    </Sheet>
+  ) : null;
+}
+
+function ActualAmountBody({ recurring: r, month, onClose }: { recurring: RecurringExpense; month: YearMonth; onClose: () => void }) {
+  const { updateRecurring } = useAppData();
+  const key = ymKey(month);
+  const current = r.actualAmounts?.[key];
+  const [text, setText] = useState(current !== undefined ? amountToInput(current) : '');
+  const amount = parseAmount(text);
+  const monthName = `${MONTHS[month.month].toLowerCase()} de ${month.year}`;
+
+  const save = (value: number | null) => {
+    const actualAmounts = { ...(r.actualAmounts ?? {}) };
+    if (value === null) delete actualAmounts[key];
+    else actualAmounts[key] = value;
+    updateRecurring({ ...r, actualAmounts });
+    onClose();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="card px-4 py-5 text-center">
+        <p className="text-[13px] font-medium uppercase tracking-wide text-ios-gray">Importe real de {monthName}</p>
+        <div className="mt-1 flex items-baseline justify-center gap-1">
+          <input
+            inputMode="decimal"
+            autoFocus
+            placeholder={amountToInput(r.amount)}
+            value={text}
+            onChange={(e) => setText(sanitizeAmountInput(e.target.value))}
+            className="input-amount tabular w-full min-w-0 bg-transparent text-center font-semibold outline-none placeholder:text-ios-gray2"
+          />
+          <span className="text-[30px] font-semibold text-ios-gray">€</span>
+        </div>
+        <p className="mt-1 text-[13px] text-ios-gray">Aproximado: {formatEUR(r.amount)}</p>
+      </div>
+      <button onClick={() => amount && save(amount)} disabled={!amount} className="btn-primary">
+        Guardar importe real
+      </button>
+      {current !== undefined && (
+        <button onClick={() => save(null)} className="btn-danger">
+          Volver a usar el aproximado
+        </button>
+      )}
     </div>
   );
 }

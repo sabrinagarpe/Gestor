@@ -73,6 +73,17 @@ export function isManualStatus(r: RecurringExpense, ym: YearMonth): boolean {
 
 export const isRecurringIncome = (r: RecurringExpense) => r.kind === 'income';
 
+/** Importe de un fijo en un mes: el real si es de importe variable y ya se apuntó; si no, el fijado/aproximado */
+export function amountFor(r: RecurringExpense, ym: YearMonth): number {
+  if (!r.variableAmount) return r.amount;
+  return r.actualAmounts?.[ymKey(ym)] ?? r.amount;
+}
+
+/** ¿Se está usando el importe aproximado (importe variable sin real apuntado ese mes)? */
+export function isEstimated(r: RecurringExpense, ym: YearMonth): boolean {
+  return !!r.variableAmount && r.actualAmounts?.[ymKey(ym)] === undefined;
+}
+
 export function recurringForMonth(data: AppData, ym: YearMonth): RecurringExpense[] {
   return data.recurring
     .filter((r) => occursInMonth(r, ym))
@@ -95,6 +106,8 @@ export interface MonthSummary {
   fixedIncomeReceived: number;
   /** Gastos fijos del mes */
   fixed: number;
+  /** Parte de los gastos fijos que es aproximada (importe variable sin importe real aún) */
+  fixedEstimated: number;
   fixedPaid: number;
   fixedPending: number;
   variable: number;
@@ -152,7 +165,10 @@ export function computeCarryIn(data: AppData, ym: YearMonth): number {
   let carry = 0;
   for (let i = 0; i < MAX_CARRY_MONTHS && ymKey(cur) < targetKey; i++) {
     const key = ymKey(cur);
-    const net = recurringForMonth(data, cur).reduce((s, r) => s + (isRecurringIncome(r) ? r.amount : -r.amount), 0);
+    const net = recurringForMonth(data, cur).reduce(
+      (s, r) => s + (isRecurringIncome(r) ? amountFor(r, cur) : -amountFor(r, cur)),
+      0,
+    );
     carry = round2(carry + (income.get(key) ?? 0) - (variable.get(key) ?? 0) + net);
     cur = addMonths(cur, 1);
   }
@@ -171,11 +187,14 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
   const allRecurring = recurringForMonth(data, ym);
   const recurring = allRecurring.filter((r) => !isRecurringIncome(r));
   const recurringIncome = allRecurring.filter(isRecurringIncome);
-  const fixed = sum(recurring);
+  // Los fijos de importe variable cuentan con su importe real del mes o, si aún no está, con el aproximado
+  const rsum = (xs: RecurringExpense[]) => xs.reduce((s, r) => s + amountFor(r, ym), 0);
+  const fixed = rsum(recurring);
   // Pagado/cobrado = ya llegó su día o se marcó a mano en el calendario
-  const fixedPaid = sum(recurring.filter((r) => isPaid(r, ym, today)));
-  const fixedIncome = sum(recurringIncome);
-  const fixedIncomeReceived = sum(recurringIncome.filter((r) => isPaid(r, ym, today)));
+  const fixedPaid = rsum(recurring.filter((r) => isPaid(r, ym, today)));
+  const fixedEstimated = rsum(recurring.filter((r) => isEstimated(r, ym)));
+  const fixedIncome = rsum(recurringIncome);
+  const fixedIncomeReceived = rsum(recurringIncome.filter((r) => isPaid(r, ym, today)));
 
   const incomeTx = monthTx.filter((t) => t.type === 'income');
   const income = sum(incomeTx) + fixedIncome;
@@ -186,7 +205,7 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
     const key = t.categoryId ?? '__none__';
     totals.set(key, (totals.get(key) ?? 0) + t.amount);
   }
-  for (const r of recurring) totals.set(r.categoryId, (totals.get(r.categoryId) ?? 0) + r.amount);
+  for (const r of recurring) totals.set(r.categoryId, (totals.get(r.categoryId) ?? 0) + amountFor(r, ym));
 
   const totalExpenses = fixed + variable;
   const fallback: Category = { id: '__none__', name: 'Sin categoría', icon: 'tag', color: '#AEAEB2' };
@@ -215,6 +234,7 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
     fixedIncome: round2(fixedIncome),
     fixedIncomeReceived: round2(fixedIncomeReceived),
     fixed: round2(fixed),
+    fixedEstimated: round2(fixedEstimated),
     fixedPaid: round2(fixedPaid),
     fixedPending: round2(fixed - fixedPaid),
     variable: round2(variable),

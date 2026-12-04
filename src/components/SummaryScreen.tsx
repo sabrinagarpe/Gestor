@@ -148,8 +148,14 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
             icon={<CalendarClock size={18} />}
             color="#FF9500"
             label="Gastos fijos comprometidos"
-            sub={s.fixed > 0 ? `${formatEUR(s.fixedPaid)} pagado · ${formatEUR(s.fixedPending)} pendiente` : undefined}
-            value={s.fixed > 0 ? `−${formatEUR(s.fixed)}` : formatEUR(0)}
+            sub={
+              s.fixed > 0
+                ? `${formatEUR(s.fixedPaid)} pagado · ${formatEUR(s.fixedPending)} pendiente${
+                    s.fixedEstimated > 0 ? ` · ≈ ${formatEUR(s.fixedEstimated)} aprox.` : ''
+                  }`
+                : undefined
+            }
+            value={s.fixed > 0 ? `${s.fixedEstimated > 0 ? '≈ ' : ''}−${formatEUR(s.fixed)}` : formatEUR(0)}
           />
           <Row
             icon={<ShoppingBag size={18} />}

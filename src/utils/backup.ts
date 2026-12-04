@@ -94,7 +94,7 @@ export async function exportCSV(data: AppData): Promise<void> {
     data.recurring.forEach((r) => {
       rows.push([
         r.name,
-        r.kind === 'income' ? 'Ingreso' : 'Gasto',
+        (r.kind === 'income' ? 'Ingreso' : 'Gasto') + (r.variableAmount ? ' (importe variable)' : ''),
         FREQUENCY_LABEL[r.frequency],
         r.kind === 'income' ? '' : catName(r.categoryId),
         r.frequency === 'monthly'
