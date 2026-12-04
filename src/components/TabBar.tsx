@@ -1,4 +1,4 @@
-import { CalendarDays, List, PieChart as ChartPie, Plus, Settings, type LucideIcon } from 'lucide-react';
+import { CalendarDays, List, Plus, Settings, Wallet, type LucideIcon } from 'lucide-react';
 import type { TabId } from '../types';
 
 interface Props {
@@ -8,7 +8,7 @@ interface Props {
 }
 
 const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
-  { id: 'summary', label: 'Resumen', icon: ChartPie },
+  { id: 'summary', label: 'Cuentas', icon: Wallet },
   { id: 'calendar', label: 'Fijos', icon: CalendarDays },
   { id: 'history', label: 'Historial', icon: List },
   { id: 'settings', label: 'Ajustes', icon: Settings },

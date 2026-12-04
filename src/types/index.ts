@@ -11,8 +11,20 @@ export interface Category {
   updatedAt?: number;
 }
 
+/** Cuenta de gastos independiente (cada una con sus movimientos, fijos y saldo) */
+export interface Account {
+  id: string;
+  name: string;
+  /** Color hexadecimal #RRGGBB */
+  color: string;
+  createdAt: number;
+  updatedAt?: number;
+}
+
 export interface Transaction {
   id: string;
+  /** Cuenta a la que pertenece; si falta (datos antiguos), la principal */
+  accountId?: string;
   type: TxType;
   /** Importe positivo en euros */
   amount: number;
@@ -31,6 +43,8 @@ export type Frequency = 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
 /** Movimiento fijo/recurrente: un gasto (por defecto) o un ingreso (p. ej. la nómina) */
 export interface RecurringExpense {
   id: string;
+  /** Cuenta a la que pertenece; si falta (datos antiguos), la principal */
+  accountId?: string;
   /** 'expense' si falta (datos antiguos) */
   kind?: TxType;
   name: string;
@@ -65,6 +79,8 @@ export interface AppSettings {
 export interface AppData {
   version: 1;
   categories: Category[];
+  /** Cuentas creadas o renombradas; la principal existe siempre aunque no esté aquí */
+  accounts?: Account[];
   transactions: Transaction[];
   recurring: RecurringExpense[];
   /** Preferencias que se sincronizan entre dispositivos (si falta, valores por defecto) */

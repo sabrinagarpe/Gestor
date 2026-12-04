@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { AppData, AppSettings, Category, RecurringExpense, Transaction } from '../types';
-import { OTHER_CATEGORY_ID } from '../utils/defaults';
+import type { Account, AppData, AppSettings, Category, RecurringExpense, Transaction } from '../types';
+import { accountOf, getAccounts, scopeToAccount } from '../utils/accounts';
+import { MAIN_ACCOUNT_ID, OTHER_CATEGORY_ID } from '../utils/defaults';
 import { uid } from '../utils/id';
 import { loadData, requestPersistentStorage, saveData } from '../utils/storage';
 import { canonical, mergeAppData } from '../utils/syncMerge';
@@ -9,7 +10,18 @@ export type NewTransaction = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>
 export type NewRecurring = Omit<RecurringExpense, 'id' | 'createdAt' | 'updatedAt' | 'paidStatus'>;
 
 interface AppDataContextValue {
+  /** Todos los datos (todas las cuentas) */
   data: AppData;
+  /** Los datos solo de la cuenta elegida: es lo que muestran Cuentas, Fijos e Historial */
+  accountData: AppData;
+  accounts: Account[];
+  activeAccount: Account;
+  setActiveAccount: (id: string) => void;
+  /** Crea una cuenta y devuelve su id */
+  addAccount: (a: Pick<Account, 'name' | 'color'>) => string;
+  updateAccount: (a: Account) => void;
+  /** Borra la cuenta con todos sus movimientos y fijos (la principal no se puede borrar) */
+  deleteAccount: (id: string) => void;
   getCategory: (id: string | null) => Category | undefined;
   addTransaction: (t: NewTransaction) => void;
   updateTransaction: (t: Transaction) => void;
@@ -35,6 +47,16 @@ export function getSettings(data: AppData): AppSettings {
   return { ...DEFAULT_SETTINGS, ...data.settings };
 }
 
+/** La cuenta elegida es de cada dispositivo (no se sincroniza) */
+const ACTIVE_ACCOUNT_KEY = 'gestor.activeAccount';
+function loadActiveAccount(): string {
+  try {
+    return localStorage.getItem(ACTIVE_ACCOUNT_KEY) || MAIN_ACCOUNT_ID;
+  } catch {
+    return MAIN_ACCOUNT_ID;
+  }
+}
+
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
 /** Marca de tiempo de cambio; siempre creciente aunque haya dos cambios en el mismo ms */
@@ -53,6 +75,21 @@ const tombstone = (d: AppData, ids: string[]): Record<string, number> => {
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(() => loadData());
+  const [activeId, setActiveId] = useState<string>(loadActiveAccount);
+
+  const accounts = useMemo(() => getAccounts(data), [data]);
+  // Si la cuenta elegida se borró (aquí o en otro dispositivo) se vuelve a la principal
+  const activeAccount = accounts.find((a) => a.id === activeId) ?? accounts[0];
+  const accountData = useMemo(() => scopeToAccount(data, activeAccount.id), [data, activeAccount.id]);
+
+  const setActiveAccount = useCallback((id: string) => {
+    setActiveId(id);
+    try {
+      localStorage.setItem(ACTIVE_ACCOUNT_KEY, id);
+    } catch {
+      /* ignorar */
+    }
+  }, []);
 
   useEffect(() => {
     saveData(data);
@@ -80,11 +117,52 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppDataContextValue>(
     () => ({
       data,
+      accountData,
+      accounts,
+      activeAccount,
+      setActiveAccount,
+      addAccount: (a) => {
+        const id = uid();
+        setData((d) => {
+          const now = stamp();
+          return { ...d, accounts: [...(d.accounts ?? []), { ...a, id, createdAt: now, updatedAt: now }] };
+        });
+        return id;
+      },
+      updateAccount: (a) =>
+        setData((d) => {
+          const list = d.accounts ?? [];
+          const next = { ...a, updatedAt: stamp() };
+          // La principal solo se guarda en la lista cuando se cambia por primera vez
+          return {
+            ...d,
+            accounts: list.some((x) => x.id === a.id) ? list.map((x) => (x.id === a.id ? next : x)) : [next, ...list],
+          };
+        }),
+      deleteAccount: (id) =>
+        setData((d) => {
+          if (id === MAIN_ACCOUNT_ID) return d;
+          const txIds = d.transactions.filter((t) => accountOf(t) === id).map((t) => t.id);
+          const recIds = d.recurring.filter((r) => accountOf(r) === id).map((r) => r.id);
+          return {
+            ...d,
+            accounts: (d.accounts ?? []).filter((a) => a.id !== id),
+            transactions: d.transactions.filter((t) => accountOf(t) !== id),
+            recurring: d.recurring.filter((r) => accountOf(r) !== id),
+            deleted: tombstone(d, [id, ...txIds, ...recIds]),
+          };
+        }),
       getCategory,
       addTransaction: (t) =>
         setData((d) => {
           const now = stamp();
-          return { ...d, transactions: [...d.transactions, { ...t, id: uid(), createdAt: now, updatedAt: now }] };
+          return {
+            ...d,
+            transactions: [
+              ...d.transactions,
+              { accountId: activeAccount.id, ...t, id: uid(), createdAt: now, updatedAt: now },
+            ],
+          };
         }),
       updateTransaction: (t) =>
         setData((d) => ({
@@ -96,7 +174,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       addRecurring: (r) =>
         setData((d) => {
           const now = stamp();
-          return { ...d, recurring: [...d.recurring, { ...r, id: uid(), createdAt: now, updatedAt: now, paidStatus: {} }] };
+          return {
+            ...d,
+            recurring: [
+              ...d.recurring,
+              { accountId: activeAccount.id, ...r, id: uid(), createdAt: now, updatedAt: now, paidStatus: {} },
+            ],
+          };
         }),
       updateRecurring: (r) =>
         setData((d) => ({
@@ -146,8 +230,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       replaceAll: (next) =>
         setData((prev) => {
           const now = stamp();
-          const keep = new Set([...next.categories, ...next.transactions, ...next.recurring].map((x) => x.id));
-          const removed = [...prev.categories, ...prev.transactions, ...prev.recurring]
+          const nextAccounts = next.accounts ?? [];
+          const keep = new Set(
+            [...next.categories, ...nextAccounts, ...next.transactions, ...next.recurring].map((x) => x.id),
+          );
+          const removed = [...prev.categories, ...(prev.accounts ?? []), ...prev.transactions, ...prev.recurring]
             .map((x) => x.id)
             .filter((id) => !keep.has(id));
           const deleted = { ...(next.deleted ?? {}) };
@@ -157,6 +244,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             version: 1,
             ...(next.settings ? { settings: { ...next.settings, updatedAt: now } } : {}),
             categories: next.categories.map((c) => ({ ...c, updatedAt: now })),
+            ...(nextAccounts.length ? { accounts: nextAccounts.map((a) => ({ ...a, updatedAt: now })) } : {}),
             transactions: next.transactions.map((t) => ({ ...t, updatedAt: now })),
             recurring: next.recurring.map((r) => ({ ...r, updatedAt: now })),
             deleted,
@@ -169,7 +257,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           settings: { ...DEFAULT_SETTINGS, ...d.settings, ...patch, updatedAt: stamp() },
         })),
     }),
-    [data, getCategory, applySynced],
+    [data, accountData, accounts, activeAccount, setActiveAccount, getCategory, applySynced],
   );
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;

@@ -1,4 +1,4 @@
-import type { AppData, Category, RecurringExpense, Transaction } from '../types';
+import type { Account, AppData, Category, RecurringExpense, Transaction } from '../types';
 import { createDefaultData } from './defaults';
 
 const DATA_KEY = 'gestor.data.v1';
@@ -11,10 +11,17 @@ function isCategory(x: unknown): x is Category {
   return isObj(x) && isStr(x.id) && isStr(x.name) && isStr(x.icon) && isStr(x.color);
 }
 
+function isAccount(x: unknown): x is Account {
+  return isObj(x) && isStr(x.id) && isStr(x.name) && isStr(x.color);
+}
+
+const isAccountRef = (x: unknown) => x === undefined || isStr(x);
+
 function isTransaction(x: unknown): x is Transaction {
   return (
     isObj(x) &&
     isStr(x.id) &&
+    isAccountRef(x.accountId) &&
     (x.type === 'expense' || x.type === 'income') &&
     isNum(x.amount) &&
     (x.categoryId === null || isStr(x.categoryId)) &&
@@ -28,6 +35,7 @@ function isRecurring(x: unknown): x is RecurringExpense {
   return (
     isObj(x) &&
     isStr(x.id) &&
+    isAccountRef(x.accountId) &&
     isStr(x.name) &&
     isNum(x.amount) &&
     isStr(x.categoryId) &&
@@ -56,9 +64,14 @@ export function parseAppData(raw: unknown): AppData | null {
   if (isObj(raw.deleted)) {
     for (const [id, ts] of Object.entries(raw.deleted)) if (isNum(ts)) deleted[id] = ts;
   }
+  // Cuentas: las que no sean válidas se ignoran (sus movimientos se verán en la principal)
+  const accounts = Array.isArray(raw.accounts)
+    ? raw.accounts.filter(isAccount).map((a) => ({ ...a, createdAt: isNum(a.createdAt) ? a.createdAt : 0 }))
+    : [];
   return {
     version: 1,
     categories,
+    ...(accounts.length ? { accounts } : {}),
     transactions: transactions.map((t) => ({ ...t, createdAt: isNum(t.createdAt) ? t.createdAt : Date.now() })),
     recurring: recurring.map((r) => ({ ...r, createdAt: isNum(r.createdAt) ? r.createdAt : Date.now() })),
     deleted,

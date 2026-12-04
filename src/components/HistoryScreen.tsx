@@ -4,6 +4,7 @@ import { useAppData } from '../hooks/useAppData';
 import type { Transaction, YearMonth } from '../types';
 import { formatLongDay, isInMonth } from '../utils/date';
 import { formatEUR, hexToRgba } from '../utils/format';
+import { AccountSwitcher } from './AccountSwitcher';
 import { CategoryIcon } from './CategoryIcon';
 import { MonthSelector } from './MonthSelector';
 import { ScreenHeader } from './ScreenHeader';
@@ -21,7 +22,7 @@ interface Props {
 const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export function HistoryScreen({ month, onMonthChange, onEdit }: Props) {
-  const { data, getCategory, deleteTransaction } = useAppData();
+  const { accountData: data, getCategory, deleteTransaction } = useAppData();
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -55,7 +56,7 @@ export function HistoryScreen({ month, onMonthChange, onEdit }: Props) {
 
   return (
     <div className="space-y-3">
-      <ScreenHeader title="Historial" />
+      <ScreenHeader title="Historial" right={<AccountSwitcher variant="pill" />} />
       <MonthSelector value={month} onChange={onMonthChange} />
 
       <div className="relative">

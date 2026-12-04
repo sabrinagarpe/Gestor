@@ -1,4 +1,5 @@
 import type { AppData } from '../types';
+import { accountOf, getAccounts } from './accounts';
 import { anchorMonth, cycleMonths, FREQUENCY_LABEL } from './budget';
 import { todayISO, toISODate } from './date';
 import { parseAppData } from './storage';
@@ -75,12 +76,15 @@ function csvCell(value: string): string {
 /** CSV con ';' y coma decimal + BOM UTF-8 para que Excel en español lo abra bien. */
 export async function exportCSV(data: AppData): Promise<void> {
   const catName = (id: string | null) => data.categories.find((c) => c.id === id)?.name ?? '';
-  const rows = [['Fecha', 'Tipo', 'Categoría', 'Concepto', 'Importe (€)']];
+  const accountNames = new Map(getAccounts(data).map((a) => [a.id, a.name]));
+  const accName = (x: { accountId?: string }) => accountNames.get(accountOf(x)) ?? '';
+  const rows = [['Cuenta', 'Fecha', 'Tipo', 'Categoría', 'Concepto', 'Importe (€)']];
   [...data.transactions]
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
     .forEach((t) => {
       const [y, m, d] = t.date.split('-');
       rows.push([
+        accName(t),
         `${d}/${m}/${y}`,
         t.type === 'income' ? 'Ingreso' : 'Gasto',
         t.type === 'income' ? '' : catName(t.categoryId),
@@ -90,9 +94,10 @@ export async function exportCSV(data: AppData): Promise<void> {
     });
 
   if (data.recurring.length) {
-    rows.push([], ['Gastos e ingresos fijos'], ['Nombre', 'Tipo', 'Frecuencia', 'Categoría', 'Día de cobro', 'Desde', 'Hasta', 'Importe (€)']);
+    rows.push([], ['Gastos e ingresos fijos'], ['Cuenta', 'Nombre', 'Tipo', 'Frecuencia', 'Categoría', 'Día de cobro', 'Desde', 'Hasta', 'Importe (€)']);
     data.recurring.forEach((r) => {
       rows.push([
+        accName(r),
         r.name,
         (r.kind === 'income' ? 'Ingreso' : 'Gasto') + (r.variableAmount ? ' (importe variable)' : ''),
         FREQUENCY_LABEL[r.frequency],

@@ -16,6 +16,7 @@ import {
 } from '../utils/budget';
 import { daysInMonth, mondayIndex, MONTHS, MONTHS_SHORT, pad, sameYearMonth, currentYearMonth, WEEKDAYS_SHORT, ymKey } from '../utils/date';
 import { amountToInput, formatEUR, parseAmount, sanitizeAmountInput } from '../utils/format';
+import { AccountSwitcher } from './AccountSwitcher';
 import { Sheet } from './Sheet';
 import { CategoryBadge } from './CategoryIcon';
 import { MonthSelector } from './MonthSelector';
@@ -28,7 +29,7 @@ interface Props {
 }
 
 export function CalendarScreen({ month, onMonthChange }: Props) {
-  const { data, getCategory, setRecurringPaid } = useAppData();
+  const { accountData: data, getCategory, setRecurringPaid } = useAppData();
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [actualFor, setActualFor] = useState<RecurringExpense | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -88,12 +89,15 @@ export function CalendarScreen({ month, onMonthChange }: Props) {
       <ScreenHeader
         title="Fijos"
         right={
-          <button
-            onClick={openNew}
-            className="mb-1 flex h-10 items-center gap-1 rounded-full bg-ios-blue/10 px-3.5 text-[15px] font-semibold text-ios-blue"
-          >
-            <Plus size={18} strokeWidth={2.6} /> Añadir
-          </button>
+          <div className="flex min-w-0 items-end gap-2">
+            <AccountSwitcher variant="pill" />
+            <button
+              onClick={openNew}
+              className="mb-1 flex h-10 shrink-0 items-center gap-1 rounded-full bg-ios-blue/10 px-3.5 text-[15px] font-semibold text-ios-blue"
+            >
+              <Plus size={18} strokeWidth={2.6} /> Añadir
+            </button>
+          </div>
         }
       />
       <MonthSelector value={month} onChange={changeMonth} />

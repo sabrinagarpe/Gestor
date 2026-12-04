@@ -1,6 +1,10 @@
-import type { AppData, Category } from '../types';
+import type { Account, AppData, Category } from '../types';
 
 export const OTHER_CATEGORY_ID = 'otros';
+
+/** La cuenta principal: siempre existe y a ella pertenecen los datos anteriores a las cuentas */
+export const MAIN_ACCOUNT_ID = 'principal';
+export const MAIN_ACCOUNT: Account = { id: MAIN_ACCOUNT_ID, name: 'Principal', color: '#007AFF', createdAt: 0 };
 
 export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'vivienda', name: 'Vivienda/Hipoteca', icon: 'home', color: '#5856D6' },

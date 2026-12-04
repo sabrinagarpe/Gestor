@@ -55,9 +55,11 @@ export function mergeAppData(local: AppData, remote: AppData, now = Date.now()):
         ? remote.settings
         : local.settings
       : (local.settings ?? remote.settings);
+  const accounts = mergeList(local.accounts ?? [], remote.accounts ?? [], deleted);
   return {
     version: 1,
     ...(settings ? { settings } : {}),
+    ...(accounts.length ? { accounts } : {}),
     // Nunca dejar la app sin categorías
     categories: categories.length ? categories : local.categories,
     transactions: mergeList(local.transactions, remote.transactions, deleted),
@@ -73,6 +75,7 @@ export function canonical(data: AppData): string {
     Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
   return JSON.stringify({
     c: sortById(data.categories),
+    a: sortById(data.accounts ?? []),
     t: sortById(data.transactions),
     r: sortById(data.recurring),
     d: sortKeys(data.deleted),

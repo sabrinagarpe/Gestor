@@ -6,6 +6,7 @@ import type { YearMonth } from '../types';
 import { computeMonthSummary } from '../utils/budget';
 import { addMonths, currentYearMonth, MONTHS, sameYearMonth, ymKey } from '../utils/date';
 import { formatEUR, percent } from '../utils/format';
+import { AccountSwitcher } from './AccountSwitcher';
 import { CategoryIcon } from './CategoryIcon';
 import { MonthSelector } from './MonthSelector';
 import { ScreenHeader } from './ScreenHeader';
@@ -17,7 +18,7 @@ interface Props {
 }
 
 export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
-  const { data } = useAppData();
+  const { accountData: data } = useAppData();
   const s = useMemo(() => computeMonthSummary(data, month), [data, month]);
 
   const current = currentYearMonth();
@@ -50,7 +51,8 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
 
   return (
     <div className="space-y-4">
-      <ScreenHeader title="Resumen" />
+      <ScreenHeader title="Cuentas" />
+      <AccountSwitcher variant="card" />
       <MonthSelector value={month} onChange={onMonthChange} />
 
       {/* Balance y presupuesto */}

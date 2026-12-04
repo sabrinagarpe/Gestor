@@ -22,9 +22,16 @@ interface Props {
 const INCOME_CONCEPTS = ['Nómina', 'Ingreso', 'Extra', 'Paga extra', 'Bizum', 'Devolución'];
 
 export function TransactionForm({ open, onClose, editing, defaultDate }: Props) {
+  const { accounts, activeAccount } = useAppData();
+  // Con varias cuentas, el título dice en cuál se va a guardar
+  const title = editing
+    ? 'Editar movimiento'
+    : accounts.length > 1
+      ? `Nuevo en ${activeAccount.name}`
+      : 'Nuevo movimiento';
   // Se remonta (key) cada vez que se abre, así el estado inicial siempre está limpio
   return open ? (
-    <Sheet open title={editing ? 'Editar movimiento' : 'Nuevo movimiento'} onClose={onClose}>
+    <Sheet open title={title} onClose={onClose}>
       <FormBody key={editing?.id ?? 'new'} onClose={onClose} editing={editing ?? null} defaultDate={defaultDate} />
     </Sheet>
   ) : null;

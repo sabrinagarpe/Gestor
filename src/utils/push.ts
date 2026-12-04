@@ -1,5 +1,7 @@
 import type { AppData, PushScheduleItem } from '../types';
+import { accountOf, getAccounts } from './accounts';
 import { anchorMonth, FREQUENCY_MONTHS } from './budget';
+import { MAIN_ACCOUNT_ID } from './defaults';
 import { isAppleMobile, notificationSettingsHint } from './platform';
 
 /**
@@ -54,11 +56,17 @@ function base64UrlToUint8Array(base64: string): Uint8Array {
 }
 
 export function buildSchedule(data: AppData): PushScheduleItem[] {
+  // Los fijos de otras cuentas llevan delante el nombre de la cuenta, para saber de cuál es el cargo
+  const accountName = new Map(getAccounts(data).map((a) => [a.id, a.name]));
+  const label = (r: (typeof data.recurring)[number]) => {
+    const id = accountOf(r);
+    return id === MAIN_ACCOUNT_ID ? r.name : `${accountName.get(id) ?? 'Otra cuenta'} · ${r.name}`;
+  };
   // Solo se avisa de los gastos fijos (no de los ingresos fijos)
   return data.recurring
     .filter((r) => r.kind !== 'income')
     .map((r) => ({
-      name: r.name,
+      name: label(r),
       amount: r.amount,
       day: r.day,
       month: r.frequency === 'monthly' ? null : anchorMonth(r),
