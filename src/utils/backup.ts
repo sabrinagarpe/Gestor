@@ -86,8 +86,8 @@ export async function exportCSV(data: AppData): Promise<void> {
       rows.push([
         accName(t),
         `${d}/${m}/${y}`,
-        t.type === 'income' ? 'Ingreso' : 'Gasto',
-        t.type === 'income' ? '' : catName(t.categoryId),
+        t.adjustment ? 'Ajuste de saldo' : t.type === 'income' ? 'Ingreso' : 'Gasto',
+        t.type === 'income' || t.adjustment ? '' : catName(t.categoryId),
         t.note,
         (t.type === 'income' ? t.amount : -t.amount).toFixed(2).replace('.', ','),
       ]);

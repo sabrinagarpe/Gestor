@@ -102,7 +102,9 @@ export function dueItems(schedule: PushScheduleItem[], date: { y: number; m: num
       const period = s.period ?? (s.month === null ? 1 : 12);
       const inCycle = period === 1 || s.month === null || (((date.m - s.month) % period) + period) % period === 0;
       const ended = !!s.endMonth && key > s.endMonth;
-      return key >= s.startMonth && !ended && inCycle && Math.min(s.day, daysInMonth) === date.d;
+      // Quitado solo ese mes
+      const skipped = !!s.skip?.includes(key);
+      return key >= s.startMonth && !ended && !skipped && inCycle && Math.min(s.day, daysInMonth) === date.d;
     })
     .map((s) => {
       // Importe variable: el real de ese mes si ya se apuntó; si no, el aproximado
@@ -205,6 +207,9 @@ function parseSchedule(x: unknown): PushScheduleItem[] {
       endMonth: /^\d{4}-\d{2}$/.test(String(s.endMonth)) ? String(s.endMonth) : null,
       approx: s.approx === true,
       actualAmounts: parseActualAmounts(s.actualAmounts),
+      skip: Array.isArray(s.skip)
+        ? s.skip.map(String).filter((k) => /^\d{4}-\d{2}$/.test(k)).slice(-36)
+        : undefined,
     }));
 }
 

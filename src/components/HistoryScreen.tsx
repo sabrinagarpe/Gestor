@@ -1,4 +1,4 @@
-import { ArrowUpRight, Search, X } from 'lucide-react';
+import { ArrowUpRight, Scale, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { Transaction, YearMonth } from '../types';
@@ -47,8 +47,9 @@ export function HistoryScreen({ month, onMonthChange, onEdit }: Props) {
     return [...map.entries()];
   }, [filtered]);
 
-  const totalIncome = filtered.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const totalExpense = filtered.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  // Los ajustes de saldo no son ingresos ni gastos: no entran en los totales
+  const totalIncome = filtered.filter((t) => t.type === 'income' && !t.adjustment).reduce((s, t) => s + t.amount, 0);
+  const totalExpense = filtered.filter((t) => t.type === 'expense' && !t.adjustment).reduce((s, t) => s + t.amount, 0);
 
   const confirmDelete = (t: Transaction) => {
     if (window.confirm('¿Eliminar este movimiento? No se puede deshacer.')) deleteTransaction(t.id);
@@ -132,6 +133,29 @@ export function HistoryScreen({ month, onMonthChange, onEdit }: Props) {
                 {txs.map((t) => {
                   const cat = getCategory(t.categoryId);
                   const isIncome = t.type === 'income';
+                  if (t.adjustment) {
+                    return (
+                      <SwipeRow
+                        key={t.id}
+                        onTap={() => window.alert('Es un ajuste de saldo. Si no lo quieres, desliza a la izquierda para eliminarlo.')}
+                        onDelete={() => confirmDelete(t)}
+                      >
+                        <div className="flex items-center gap-3 px-4 py-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ios-gray text-white">
+                            <Scale size={20} strokeWidth={2.2} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[16px] font-medium">Ajuste de saldo</p>
+                            <p className="truncate text-[13px] text-ios-gray">Para cuadrar con el banco</p>
+                          </div>
+                          <span className="tabular shrink-0 text-[16px] font-semibold text-ios-gray">
+                            {isIncome ? '+' : '−'}
+                            {formatEUR(t.amount)}
+                          </span>
+                        </div>
+                      </SwipeRow>
+                    );
+                  }
                   return (
                     <SwipeRow key={t.id} onTap={() => onEdit(t)} onDelete={() => confirmDelete(t)}>
                       <div className="flex items-center gap-3 px-4 py-3">

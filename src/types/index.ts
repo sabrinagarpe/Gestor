@@ -34,6 +34,8 @@ export interface Transaction {
   date: string;
   /** Concepto / nota */
   note: string;
+  /** Ajuste de saldo para cuadrar con el banco: cuenta en el saldo, pero no como ingreso ni gasto */
+  adjustment?: boolean;
   createdAt: number;
   updatedAt?: number;
 }
@@ -62,8 +64,15 @@ export interface RecurringExpense {
   endMonth?: string | null;
   /** Importe variable (luz, agua, gas…): `amount` es el aproximado y cada mes puede tener su importe real */
   variableAmount?: boolean;
-  /** Importe real por mes (clave YYYY-MM) para los fijos de importe variable */
+  /**
+   * Importe de un mes concreto (clave YYYY-MM): el real en los fijos de importe variable,
+   * o el cambiado «solo este mes» en los demás
+   */
   actualAmounts?: Record<string, number>;
+  /** Cambios de importe «de este mes en adelante»: mes YYYY-MM → nuevo importe desde ese mes */
+  amountFrom?: Record<string, number>;
+  /** Meses (YYYY-MM) en los que se quitó solo ese mes: no cuentan */
+  skippedMonths?: string[];
   /** Estado manual por mes: clave YYYY-MM → pagado (true) / pendiente (false) */
   paidStatus: Record<string, boolean>;
   createdAt: number;
@@ -108,6 +117,8 @@ export interface PushScheduleItem {
   /** Importe variable: el aviso muestra «≈» salvo que ya haya importe real de ese mes */
   approx?: boolean;
   actualAmounts?: Record<string, number>;
+  /** Meses (YYYY-MM) en los que no se cobra (quitado solo ese mes) */
+  skip?: string[];
 }
 
 export type TabId ='summary' | 'calendar' | 'history' | 'settings';

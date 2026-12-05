@@ -2,9 +2,20 @@ import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useAppData } from '../hooks/useAppData';
 import type { Frequency, RecurringExpense, TxType, YearMonth } from '../types';
-import { cycleMonths, FREQUENCY_LABEL, totalInstallments } from '../utils/budget';
+import {
+  amountFor,
+  baseAmountFor,
+  type ChangeScope,
+  cycleMonths,
+  FREQUENCY_LABEL,
+  isSkipped,
+  occursInMonth,
+  totalInstallments,
+  withAmountChange,
+  withRemoval,
+} from '../utils/budget';
 import { MONTHS, ymFromKey, ymKey } from '../utils/date';
-import { amountToInput, parseAmount, sanitizeAmountInput } from '../utils/format';
+import { amountToInput, formatEUR, parseAmount, sanitizeAmountInput } from '../utils/format';
 import { CategoryPicker } from './CategoryPicker';
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
@@ -51,7 +62,14 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
   const { data, addRecurring, updateRecurring, deleteRecurring } = useAppData();
   const [kind, setKind] = useState<TxType>(editing?.kind ?? 'expense');
   const [name, setName] = useState(editing?.name ?? '');
-  const [amountText, setAmountText] = useState(editing ? amountToInput(editing.amount) : '');
+  // Al editar se muestra el importe del mes que se está viendo (en los variables, el aproximado)
+  const viewKey = ymKey(viewMonth);
+  const initialAmount = editing
+    ? editing.variableAmount
+      ? baseAmountFor(editing, viewMonth)
+      : amountFor(editing, viewMonth)
+    : null;
+  const [amountText, setAmountText] = useState(initialAmount !== null ? amountToInput(initialAmount) : '');
   const [categoryId, setCategoryId] = useState<string>(
     editing?.categoryId || data.categories[0]?.id || '',
   );
@@ -62,12 +80,17 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
   const [endMonth, setEndMonth] = useState<string | null>(editing?.endMonth ?? null);
   const [variableAmount, setVariableAmount] = useState(editing?.variableAmount ?? false);
   const [error, setError] = useState('');
+  /** Pregunta pendiente: a qué meses afecta el cambio de importe o el borrado */
+  const [ask, setAsk] = useState<'amount' | 'delete' | null>(null);
 
   const amount = parseAmount(amountText);
+  // ¿Tiene sentido «solo este mes»? (el fijo se cobra en el mes que se está viendo)
+  const inViewMonth = !!editing && occursInMonth(editing, viewMonth) && !isSkipped(editing, viewMonth);
+  const monthLabel = `${MONTHS[viewMonth.month].toLowerCase()} de ${viewMonth.year}`;
   const income = kind === 'income';
   const noun = income ? 'ingreso fijo' : 'gasto fijo';
 
-  const save = () => {
+  const save = (scope?: ChangeScope) => {
     if (!name.trim()) return setError('Escribe un nombre.');
     if (!amount) return setError('Introduce un importe válido.');
     if (!income && !categoryId) return setError('Elige una categoría.');
@@ -85,18 +108,87 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
       endMonth: endMonth || null,
       variableAmount,
     };
-    if (editing) updateRecurring({ ...editing, ...payload });
-    else addRecurring(payload);
+    if (!editing) {
+      addRecurring(payload);
+      onClose();
+      return;
+    }
+    // El importe nunca cambia en los meses anteriores: se pregunta si es solo este mes o desde este mes
+    const { amount: _amount, ...rest } = payload;
+    const updated = { ...editing, ...rest };
+    if (amount === initialAmount) {
+      updateRecurring(updated);
+      onClose();
+      return;
+    }
+    if (!scope) {
+      if (inViewMonth) return setAsk('amount');
+      scope = 'forward';
+    }
+    updateRecurring(withAmountChange(updated, viewKey, amount, scope));
     onClose();
   };
 
-  const remove = () => {
+  const remove = (scope: ChangeScope | 'all') => {
     if (!editing) return;
-    if (window.confirm(`¿Eliminar "${editing.name}" de tus fijos?`)) {
-      deleteRecurring(editing.id);
-      onClose();
-    }
+    const next = scope === 'all' ? null : withRemoval(editing, viewKey, scope);
+    if (next) updateRecurring(next);
+    else deleteRecurring(editing.id);
+    onClose();
   };
+
+  if (ask && editing) {
+    const isDelete = ask === 'delete';
+    const prevMonth = MONTHS[(viewMonth.month + 11) % 12].toLowerCase();
+    return (
+      <div className="space-y-4">
+        <div className="card px-5 py-4">
+          <p className="text-[17px] font-semibold">
+            {isDelete ? `¿Quitar «${editing.name}»?` : `¿Cambiar el importe de «${editing.name}»?`}
+          </p>
+          <p className="mt-1 text-[15px] leading-snug text-ios-gray">
+            {isDelete
+              ? `Los meses anteriores a ${monthLabel} no cambian: lo que ya pagaste sigue contando.`
+              : `Pasará a ${amount ? formatEUR(amount) : ''}. Los meses anteriores a ${monthLabel} conservan su importe.`}
+          </p>
+        </div>
+        <div className="space-y-2">
+          {inViewMonth && (
+            <ScopeButton
+              title={`Solo en ${monthLabel}`}
+              sub={isDelete ? 'Los demás meses siguen igual.' : 'Los meses siguientes siguen con el importe de antes.'}
+              onClick={() => (isDelete ? remove('month') : save('month'))}
+              danger={isDelete}
+            />
+          )}
+          <ScopeButton
+            title={`Desde ${monthLabel} en adelante`}
+            sub={
+              isDelete
+                ? `Deja de contar a partir de este mes. El último será ${prevMonth}.`
+                : 'También en todos los meses siguientes.'
+            }
+            onClick={() => (isDelete ? remove('forward') : save('forward'))}
+            danger={isDelete}
+          />
+        </div>
+        {isDelete && (
+          <button
+            onClick={() => {
+              if (window.confirm(`¿Borrar «${editing.name}» también de los meses pasados? Cambiará el saldo que arrastras.`))
+                remove('all');
+            }}
+            className="w-full py-2 text-center text-[15px] text-ios-red"
+          >
+            Borrarlo del todo, también de los meses pasados
+          </button>
+        )}
+        <button onClick={() => setAsk(null)} className="w-full py-2 text-center text-[17px] text-ios-blue">
+          Volver
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -206,11 +298,11 @@ function Body({ onClose, editing, viewMonth }: { onClose: () => void; editing: R
 
       {error && <p className="text-center text-[15px] text-ios-red">{error}</p>}
 
-      <button onClick={save} className="btn-primary">
+      <button onClick={() => save()} className="btn-primary">
         {editing ? 'Guardar cambios' : `Añadir ${noun}`}
       </button>
       {editing && (
-        <button onClick={remove} className="btn-danger">
+        <button onClick={() => setAsk('delete')} className="btn-danger">
           <Trash2 size={19} /> Eliminar {noun}
         </button>
       )}
@@ -330,5 +422,14 @@ export function VariableAmountToggle({
         </p>
       )}
     </div>
+  );
+}
+
+function ScopeButton({ title, sub, onClick, danger }: { title: string; sub: string; onClick: () => void; danger?: boolean }) {
+  return (
+    <button onClick={onClick} className="card block w-full px-5 py-3.5 text-left active:opacity-70">
+      <span className={`block text-[17px] font-semibold ${danger ? 'text-ios-red' : 'text-ios-blue'}`}>{title}</span>
+      <span className="mt-0.5 block text-[14px] leading-snug text-ios-gray">{sub}</span>
+    </button>
   );
 }

@@ -47,6 +47,8 @@ function isRecurring(x: unknown): x is RecurringExpense {
     (x.endMonth === undefined || x.endMonth === null || isStr(x.endMonth)) &&
     (x.variableAmount === undefined || typeof x.variableAmount === 'boolean') &&
     (x.actualAmounts === undefined || (isObj(x.actualAmounts) && Object.values(x.actualAmounts).every(isNum))) &&
+    (x.amountFrom === undefined || (isObj(x.amountFrom) && Object.values(x.amountFrom).every(isNum))) &&
+    (x.skippedMonths === undefined || (Array.isArray(x.skippedMonths) && x.skippedMonths.every(isStr))) &&
     isObj(x.paidStatus)
   );
 }

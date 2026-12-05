@@ -1,6 +1,7 @@
 import type { AppData, PushScheduleItem } from '../types';
 import { accountOf, getAccounts } from './accounts';
-import { anchorMonth, FREQUENCY_MONTHS } from './budget';
+import { amountFor, anchorMonth, baseAmountFor, FREQUENCY_MONTHS, isEstimated, occursInMonth } from './budget';
+import { addMonths, currentYearMonth, ymKey } from './date';
 import { MAIN_ACCOUNT_ID } from './defaults';
 import { isAppleMobile, notificationSettingsHint } from './platform';
 
@@ -62,19 +63,33 @@ export function buildSchedule(data: AppData): PushScheduleItem[] {
     const id = accountOf(r);
     return id === MAIN_ACCOUNT_ID ? r.name : `${accountName.get(id) ?? 'Otra cuenta'} · ${r.name}`;
   };
+  // Importes ya conocidos mes a mes (del mes pasado a un año vista): cambios de importe,
+  // cambios de un solo mes e importes reales de los recibos variables
+  const now = currentYearMonth();
+  const months = Array.from({ length: 14 }, (_, i) => addMonths(now, i - 1));
   // Solo se avisa de los gastos fijos (no de los ingresos fijos)
   return data.recurring
     .filter((r) => r.kind !== 'income')
-    .map((r) => ({
-      name: label(r),
-      amount: r.amount,
-      day: r.day,
-      month: r.frequency === 'monthly' ? null : anchorMonth(r),
-      period: FREQUENCY_MONTHS[r.frequency],
-      startMonth: r.startMonth,
-      endMonth: r.endMonth ?? null,
-      ...(r.variableAmount ? { approx: true, actualAmounts: r.actualAmounts ?? {} } : {}),
-    }));
+    .map((r) => {
+      const known: Record<string, number> = {};
+      for (const ym of months) {
+        if (!occursInMonth(r, ym) || isEstimated(r, ym)) continue;
+        const amount = amountFor(r, ym);
+        if (amount !== baseAmountFor(r, now) || r.variableAmount) known[ymKey(ym)] = amount;
+      }
+      return {
+        name: label(r),
+        amount: baseAmountFor(r, now),
+        day: r.day,
+        month: r.frequency === 'monthly' ? null : anchorMonth(r),
+        period: FREQUENCY_MONTHS[r.frequency],
+        startMonth: r.startMonth,
+        endMonth: r.endMonth ?? null,
+        ...(r.variableAmount ? { approx: true } : {}),
+        ...(Object.keys(known).length ? { actualAmounts: known } : {}),
+        ...(r.skippedMonths?.length ? { skip: r.skippedMonths.slice(-36) } : {}),
+      };
+    });
 }
 
 async function post(body: Record<string, unknown>): Promise<void> {

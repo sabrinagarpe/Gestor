@@ -1,5 +1,5 @@
-import { ArrowUpRight, CalendarClock, History, ShoppingBag } from 'lucide-react';
-import { useMemo, type ReactNode } from 'react';
+import { ArrowUpRight, CalendarClock, History, Scale, ShoppingBag } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { useAppData } from '../hooks/useAppData';
 import type { YearMonth } from '../types';
@@ -7,6 +7,7 @@ import { computeMonthSummary } from '../utils/budget';
 import { addMonths, currentYearMonth, MONTHS, sameYearMonth, ymKey } from '../utils/date';
 import { formatEUR, percent } from '../utils/format';
 import { AccountSwitcher } from './AccountSwitcher';
+import { AdjustBalanceSheet } from './AdjustBalanceSheet';
 import { CategoryIcon } from './CategoryIcon';
 import { MonthSelector } from './MonthSelector';
 import { ScreenHeader } from './ScreenHeader';
@@ -20,6 +21,7 @@ interface Props {
 export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
   const { accountData: data } = useAppData();
   const s = useMemo(() => computeMonthSummary(data, month), [data, month]);
+  const [adjustOpen, setAdjustOpen] = useState(false);
 
   const current = currentYearMonth();
   const isCurrent = sameYearMonth(month, current);
@@ -68,7 +70,12 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
               >
                 {formatEUR(s.currentBalance)}
               </p>
-              <p className="mt-0.5 text-[14px] text-ios-gray">Con lo cobrado y pagado hasta hoy</p>
+              <p className="mt-0.5 text-[14px] text-ios-gray">
+                Con lo cobrado y pagado hasta hoy ·{' '}
+                <button onClick={() => setAdjustOpen(true)} className="font-medium text-ios-blue">
+                  Ajustar saldo
+                </button>
+              </p>
 
               <div className="mt-4 rounded-xl bg-ios-gray6 px-4 py-3">
                 <div className="flex items-baseline justify-between gap-3">
@@ -165,8 +172,18 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
             label="Gastos variables"
             value={s.variable > 0 ? `−${formatEUR(s.variable)}` : formatEUR(0)}
           />
+          {s.adjustments !== 0 && (
+            <Row
+              icon={<Scale size={18} />}
+              color="#8E8E93"
+              label="Ajustes de saldo"
+              sub="Para cuadrar con el banco"
+              value={formatEUR(s.adjustments, true).replace('-', '−')}
+            />
+          )}
         </div>
       </section>
+      <AdjustBalanceSheet open={adjustOpen} onClose={() => setAdjustOpen(false)} currentBalance={s.currentBalance} />
 
       {/* Distribución */}
       <section className="card p-5">

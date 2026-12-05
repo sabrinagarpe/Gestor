@@ -73,10 +73,28 @@ export function isManualStatus(r: RecurringExpense, ym: YearMonth): boolean {
 
 export const isRecurringIncome = (r: RecurringExpense) => r.kind === 'income';
 
-/** Importe de un fijo en un mes: el real si es de importe variable y ya se apuntó; si no, el fijado/aproximado */
+/**
+ * Importe «normal» de un fijo en un mes, sin contar los cambios de un solo mes:
+ * el último cambio «de este mes en adelante» hecho hasta ese mes o, si no hay, el original.
+ */
+export function baseAmountFor(r: RecurringExpense, ym: YearMonth): number {
+  const key = ymKey(ym);
+  let best: string | null = null;
+  for (const k of Object.keys(r.amountFrom ?? {})) if (k <= key && (!best || k > best)) best = k;
+  return best ? r.amountFrom![best] : r.amount;
+}
+
+/**
+ * Importe de un fijo en un mes: el de ese mes si se apuntó (real de un importe variable o
+ * cambiado «solo este mes»); si no, el normal de ese mes (fijado o aproximado).
+ */
 export function amountFor(r: RecurringExpense, ym: YearMonth): number {
-  if (!r.variableAmount) return r.amount;
-  return r.actualAmounts?.[ymKey(ym)] ?? r.amount;
+  return r.actualAmounts?.[ymKey(ym)] ?? baseAmountFor(r, ym);
+}
+
+/** ¿Se quitó este fijo solo en ese mes? */
+export function isSkipped(r: RecurringExpense, ym: YearMonth): boolean {
+  return !!r.skippedMonths?.includes(ymKey(ym));
 }
 
 /** ¿Se está usando el importe aproximado (importe variable sin real apuntado ese mes)? */
@@ -86,7 +104,7 @@ export function isEstimated(r: RecurringExpense, ym: YearMonth): boolean {
 
 export function recurringForMonth(data: AppData, ym: YearMonth): RecurringExpense[] {
   return data.recurring
-    .filter((r) => occursInMonth(r, ym))
+    .filter((r) => occursInMonth(r, ym) && !isSkipped(r, ym))
     .sort((a, b) => dueDay(a, ym) - dueDay(b, ym) || a.name.localeCompare(b.name));
 }
 
@@ -130,6 +148,8 @@ export interface MonthSummary {
   pendingVariable: number;
   /** % del dinero del mes ya gastado de verdad (para la barra) */
   spentPct: number;
+  /** Suma de los ajustes de saldo del mes (positivo: suben el saldo; negativo: lo bajan) */
+  adjustments: number;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -152,6 +172,7 @@ export function computeCarryIn(data: AppData, ym: YearMonth): number {
   for (const t of data.transactions) {
     const key = t.date.slice(0, 7);
     if (!firstKey || key < firstKey) firstKey = key;
+    // Un ajuste de saldo cuenta igual que un ingreso (si sube) o un gasto (si baja)
     const target = t.type === 'income' ? income : variable;
     target.set(key, (target.get(key) ?? 0) + t.amount);
   }
@@ -179,7 +200,13 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
   const todayISO = toISODate(today);
   const sum = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0);
 
-  const monthTx = data.transactions.filter((t) => isInMonth(t.date, ym));
+  const allMonthTx = data.transactions.filter((t) => isInMonth(t.date, ym));
+  // Los ajustes de saldo van aparte: cuentan en el saldo, pero no son ni ingresos ni gastos
+  const adjustTx = allMonthTx.filter((t) => t.adjustment);
+  const signed = (t: { type: string; amount: number }) => (t.type === 'income' ? t.amount : -t.amount);
+  const adjustments = adjustTx.reduce((s, t) => s + signed(t), 0);
+  const adjustmentsToDate = adjustTx.filter((t) => t.date <= todayISO).reduce((s, t) => s + signed(t), 0);
+  const monthTx = allMonthTx.filter((t) => !t.adjustment);
   const variableTx = monthTx.filter((t) => t.type === 'expense');
   const variable = sum(variableTx);
   const variableToDate = sum(variableTx.filter((t) => t.date <= todayISO));
@@ -219,13 +246,14 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
     .sort((a, b) => b.amount - a.amount);
 
   const carryIn = computeCarryIn(data, ym);
-  const budget = carryIn + income;
+  const budget = carryIn + income + adjustments;
   const spentToDate = fixedPaid + variableToDate;
 
   return {
     incomeToDate: round2(incomeToDate),
     variableToDate: round2(variableToDate),
-    currentBalance: round2(carryIn + incomeToDate - spentToDate),
+    currentBalance: round2(carryIn + incomeToDate + adjustmentsToDate - spentToDate),
+    adjustments: round2(adjustments),
     pendingIncome: round2(income - incomeToDate),
     pendingVariable: round2(variable - variableToDate),
     spentPct: budget > 0 ? (spentToDate / budget) * 100 : spentToDate > 0 ? 100 : 0,
@@ -243,4 +271,44 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
     usedPct: budget > 0 ? (totalExpenses / budget) * 100 : totalExpenses > 0 ? 100 : 0,
     byCategory,
   };
+}
+
+/** Hasta qué meses afecta un cambio o un borrado hecho viendo un mes concreto */
+export type ChangeScope = 'month' | 'forward';
+
+/**
+ * Cambia el importe de un fijo sin tocar los meses anteriores:
+ * - 'month': solo en ese mes.
+ * - 'forward': desde ese mes en adelante (los meses anteriores conservan su importe).
+ */
+export function withAmountChange(r: RecurringExpense, key: string, amount: number, scope: ChangeScope): RecurringExpense {
+  if (scope === 'month') return { ...r, actualAmounts: { ...(r.actualAmounts ?? {}), [key]: amount } };
+
+  // Los cambios de un solo mes que había a partir de aquí quedan sustituidos por el nuevo importe
+  // (en los de importe variable son importes reales del recibo y se conservan)
+  const actualAmounts = r.variableAmount
+    ? r.actualAmounts
+    : Object.fromEntries(Object.entries(r.actualAmounts ?? {}).filter(([k]) => k < key));
+  const earlier = Object.entries(r.amountFrom ?? {}).filter(([k]) => k < key);
+
+  // Si el cambio es desde el primer mes, simplemente cambia el importe de siempre
+  if (key <= r.startMonth) return { ...r, amount, amountFrom: undefined, actualAmounts };
+  return { ...r, amountFrom: { ...Object.fromEntries(earlier), [key]: amount }, actualAmounts };
+}
+
+/**
+ * Quita un fijo sin tocar los meses anteriores:
+ * - 'month': solo en ese mes.
+ * - 'forward': desde ese mes en adelante (termina el mes anterior).
+ * Devuelve null si no queda ningún mes y hay que borrarlo del todo.
+ */
+export function withRemoval(r: RecurringExpense, key: string, scope: ChangeScope): RecurringExpense | null {
+  if (scope === 'month') {
+    const skippedMonths = [...new Set([...(r.skippedMonths ?? []), key])].sort();
+    return { ...r, skippedMonths };
+  }
+  if (key <= r.startMonth) return null;
+  const lastKey = ymKey(addMonths(ymFromKey(key), -1));
+  if (r.endMonth && r.endMonth <= lastKey) return r;
+  return { ...r, endMonth: lastKey };
 }

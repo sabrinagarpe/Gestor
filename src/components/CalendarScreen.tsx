@@ -4,6 +4,7 @@ import { useAppData } from '../hooks/useAppData';
 import type { RecurringExpense, YearMonth } from '../types';
 import {
   amountFor,
+  baseAmountFor,
   dueDay,
   FREQUENCY_LABEL,
   installmentNumber,
@@ -353,14 +354,14 @@ function ActualAmountBody({ recurring: r, month, onClose }: { recurring: Recurri
           <input
             inputMode="decimal"
             autoFocus
-            placeholder={amountToInput(r.amount)}
+            placeholder={amountToInput(baseAmountFor(r, month))}
             value={text}
             onChange={(e) => setText(sanitizeAmountInput(e.target.value))}
             className="input-amount tabular w-full min-w-0 bg-transparent text-center font-semibold outline-none placeholder:text-ios-gray2"
           />
           <span className="text-[30px] font-semibold text-ios-gray">€</span>
         </div>
-        <p className="mt-1 text-[13px] text-ios-gray">Aproximado: {formatEUR(r.amount)}</p>
+        <p className="mt-1 text-[13px] text-ios-gray">Aproximado: {formatEUR(baseAmountFor(r, month))}</p>
       </div>
       <button onClick={() => amount && save(amount)} disabled={!amount} className="btn-primary">
         Guardar importe real
