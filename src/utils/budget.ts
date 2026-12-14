@@ -1,4 +1,4 @@
-import type { AppData, Category, Frequency, RecurringExpense, YearMonth } from '../types';
+import type { AppData, Category, Frequency, RecurringExpense, Transaction, YearMonth } from '../types';
 import { addMonths, daysInMonth, isInMonth, toISODate, ymFromKey, ymKey } from './date';
 
 export const FREQUENCY_MONTHS: Record<Frequency, number> = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 };
@@ -233,6 +233,13 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
     totals.set(key, (totals.get(key) ?? 0) + t.amount);
   }
   for (const r of recurring) totals.set(r.categoryId, (totals.get(r.categoryId) ?? 0) + amountFor(r, ym));
+  // Las categorías borradas o inexistentes se agrupan en una sola porción «Sin categoría»
+  const known = new Set(data.categories.map((c) => c.id));
+  for (const [id, amount] of [...totals.entries()]) {
+    if (id === '__none__' || known.has(id)) continue;
+    totals.delete(id);
+    totals.set('__none__', (totals.get('__none__') ?? 0) + amount);
+  }
 
   const totalExpenses = fixed + variable;
   const fallback: Category = { id: '__none__', name: 'Sin categoría', icon: 'tag', color: '#AEAEB2' };
@@ -271,6 +278,61 @@ export function computeMonthSummary(data: AppData, ym: YearMonth, today = new Da
     usedPct: budget > 0 ? (totalExpenses / budget) * 100 : totalExpenses > 0 ? 100 : 0,
     byCategory,
   };
+}
+
+/** Un gasto (suelto o fijo) que forma parte del total de una categoría en un mes */
+export interface CategoryItem {
+  id: string;
+  kind: 'tx' | 'fixed';
+  label: string;
+  /** Fecha YYYY-MM-DD (en los fijos, la de cobro de ese mes) */
+  date: string;
+  amount: number;
+  /** Fijo de importe variable que aún usa el aproximado */
+  estimated: boolean;
+  /** Todavía no ha pasado (fecha futura o fijo sin pagar) */
+  pending: boolean;
+  /** El movimiento original, para poder editarlo */
+  tx?: Transaction;
+}
+
+/**
+ * Los gastos que forman una porción del gráfico «¿En qué se va el dinero?», con la misma
+ * regla que su total: gastos sueltos del mes (sin ajustes) y gastos fijos de ese mes.
+ * `categoryId` es el de la porción ('__none__' = sin categoría o categoría borrada).
+ */
+export function categoryItems(data: AppData, ym: YearMonth, categoryId: string, today = new Date()): CategoryItem[] {
+  const todayISO = toISODate(today);
+  const known = new Set(data.categories.map((c) => c.id));
+  const keyOf = (id: string | null) => (id && known.has(id) ? id : '__none__');
+  const items: CategoryItem[] = [];
+
+  for (const t of data.transactions) {
+    if (t.type !== 'expense' || t.adjustment || !isInMonth(t.date, ym) || keyOf(t.categoryId) !== categoryId) continue;
+    items.push({
+      id: t.id,
+      kind: 'tx',
+      label: t.note || data.categories.find((c) => c.id === t.categoryId)?.name || 'Gasto',
+      date: t.date,
+      amount: t.amount,
+      estimated: false,
+      pending: t.date > todayISO,
+      tx: t,
+    });
+  }
+  for (const r of recurringForMonth(data, ym)) {
+    if (isRecurringIncome(r) || keyOf(r.categoryId) !== categoryId) continue;
+    items.push({
+      id: r.id,
+      kind: 'fixed',
+      label: r.name,
+      date: dueDateISO(r, ym),
+      amount: amountFor(r, ym),
+      estimated: isEstimated(r, ym),
+      pending: !isPaid(r, ym, today),
+    });
+  }
+  return items.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
 }
 
 /** Hasta qué meses afecta un cambio o un borrado hecho viendo un mes concreto */

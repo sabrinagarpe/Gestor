@@ -1,10 +1,10 @@
-import { ArrowUpRight, CalendarClock, History, Scale, ShoppingBag } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, ChevronDown, History, Scale, ShoppingBag } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { useAppData } from '../hooks/useAppData';
-import type { YearMonth } from '../types';
-import { computeMonthSummary } from '../utils/budget';
-import { addMonths, currentYearMonth, MONTHS, sameYearMonth, ymKey } from '../utils/date';
+import type { Transaction, YearMonth } from '../types';
+import { categoryItems, computeMonthSummary, type CategorySlice } from '../utils/budget';
+import { addMonths, currentYearMonth, MONTHS, MONTHS_SHORT, parseISODate, sameYearMonth, ymKey } from '../utils/date';
 import { formatEUR, percent } from '../utils/format';
 import { AccountSwitcher } from './AccountSwitcher';
 import { AdjustBalanceSheet } from './AdjustBalanceSheet';
@@ -16,12 +16,18 @@ interface Props {
   month: YearMonth;
   onMonthChange: (ym: YearMonth) => void;
   onAdd: () => void;
+  /** Abrir un gasto suelto para editarlo (desde el detalle de una categoría) */
+  onEdit: (t: Transaction) => void;
 }
 
-export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
+export function SummaryScreen({ month, onMonthChange, onAdd, onEdit }: Props) {
   const { accountData: data } = useAppData();
   const s = useMemo(() => computeMonthSummary(data, month), [data, month]);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  // Categoría desplegada en «¿En qué se va el dinero?» (si deja de existir en el mes, se ignora)
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const selected = s.byCategory.find((c) => c.category.id === openCategory) ?? null;
+  const toggleCategory = (id: string) => setOpenCategory((cur) => (cur === id ? null : id));
 
   const current = currentYearMonth();
   const isCurrent = sameYearMonth(month, current);
@@ -212,42 +218,135 @@ export function SummaryScreen({ month, onMonthChange, onAdd }: Props) {
                     startAngle={90}
                     endAngle={-270}
                     isAnimationActive
+                    onClick={(_, index) => {
+                      const c = s.byCategory[index];
+                      if (c) toggleCategory(c.category.id);
+                    }}
                   >
                     {s.byCategory.map((c) => (
-                      <Cell key={c.category.id} fill={c.category.color} />
+                      <Cell
+                        key={c.category.id}
+                        fill={c.category.color}
+                        fillOpacity={selected && selected.category.id !== c.category.id ? 0.3 : 1}
+                        style={{ cursor: 'pointer', outline: 'none' }}
+                      />
                     ))}
                   </Pie>
                 </PieChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-[12px] font-medium uppercase tracking-wide text-ios-gray">Total gastos</span>
-                <span className="tabular text-[22px] font-bold">{formatEUR(s.totalExpenses)}</span>
+                <span className="max-w-[150px] truncate text-[12px] font-medium uppercase tracking-wide text-ios-gray">
+                  {selected ? selected.category.name : 'Total gastos'}
+                </span>
+                <span className="tabular text-[22px] font-bold">{formatEUR(selected ? selected.amount : s.totalExpenses)}</span>
+                {selected && <span className="text-[12px] text-ios-gray">{percent(selected.pct)} del total</span>}
               </div>
             </div>
 
-            <ul className="mt-4 space-y-3">
+            <p className="mt-3 text-center text-[12px] text-ios-gray">Toca una categoría para ver sus gastos</p>
+            <ul className="mt-3 space-y-1">
               {s.byCategory.map((c) => (
-                <li key={c.category.id} className="flex items-center gap-3">
-                  <CategoryIcon icon={c.category.icon} color={c.category.color} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate text-[15px] font-medium">{c.category.name}</span>
-                      <span className="tabular shrink-0 text-[15px] font-semibold">{formatEUR(c.amount)}</span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-ios-gray6">
-                        <div className="h-full rounded-full" style={{ width: `${c.pct}%`, backgroundColor: c.category.color }} />
-                      </div>
-                      <span className="tabular w-14 shrink-0 whitespace-nowrap text-right text-[12px] text-ios-gray">{percent(c.pct)}</span>
-                    </div>
-                  </div>
-                </li>
+                <CategoryRow
+                  key={c.category.id}
+                  slice={c}
+                  open={selected?.category.id === c.category.id}
+                  onToggle={() => toggleCategory(c.category.id)}
+                  items={selected?.category.id === c.category.id ? categoryItems(data, month, c.category.id) : []}
+                  onEdit={onEdit}
+                />
               ))}
             </ul>
           </>
         )}
       </section>
     </div>
+  );
+}
+
+function CategoryRow({
+  slice: c,
+  open,
+  onToggle,
+  items,
+  onEdit,
+}: {
+  slice: CategorySlice;
+  open: boolean;
+  onToggle: () => void;
+  items: ReturnType<typeof categoryItems>;
+  onEdit: (t: Transaction) => void;
+}) {
+  return (
+    <li className={`-mx-2 rounded-xl px-2 transition-colors ${open ? 'bg-ios-gray6 pb-2' : ''}`}>
+      <button
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 py-2 text-left active:opacity-70"
+      >
+        <CategoryIcon icon={c.category.icon} color={c.category.color} size={36} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="truncate text-[15px] font-medium">{c.category.name}</span>
+            <span className="tabular shrink-0 text-[15px] font-semibold">{formatEUR(c.amount)}</span>
+          </div>
+          <div className="mt-1 flex items-center gap-2">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-ios-gray5/70">
+              <div className="h-full rounded-full" style={{ width: `${c.pct}%`, backgroundColor: c.category.color }} />
+            </div>
+            <span className="tabular w-14 shrink-0 whitespace-nowrap text-right text-[12px] text-ios-gray">{percent(c.pct)}</span>
+          </div>
+        </div>
+        <ChevronDown
+          size={18}
+          className={`shrink-0 text-ios-gray2 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <ul className="animate-fade-in divide-y divide-ios-gray5 overflow-hidden rounded-xl bg-white">
+          {items.map((it) => {
+            const d = parseISODate(it.date);
+            const content = (
+              <>
+                <span className="w-11 shrink-0 text-center leading-tight">
+                  <span className="block text-[15px] font-semibold tabular">{d.getDate()}</span>
+                  <span className="block text-[11px] text-ios-gray">{MONTHS_SHORT[d.getMonth()]}</span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px]">{it.label}</span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {it.kind === 'fixed' && (
+                      <span className="rounded-full bg-ios-orange/15 px-1.5 py-0.5 font-semibold text-[#C93400]">Fijo</span>
+                    )}
+                    {it.estimated && <span className="text-ios-gray">aproximado</span>}
+                    {it.pending && <span className="text-ios-gray">pendiente</span>}
+                  </span>
+                </span>
+                <span className={`tabular shrink-0 text-[15px] font-semibold ${it.estimated ? 'opacity-60' : ''}`}>
+                  {it.estimated ? '≈ ' : ''}
+                  {formatEUR(it.amount)}
+                </span>
+              </>
+            );
+            return (
+              <li key={it.kind + it.id}>
+                {it.tx ? (
+                  <button onClick={() => onEdit(it.tx!)} className="flex w-full items-center gap-2 px-2 py-2.5 text-left active:bg-ios-gray6">
+                    {content}
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2 px-2 py-2.5">{content}</div>
+                )}
+              </li>
+            );
+          })}
+          <li className="px-3 py-2 text-[12px] text-ios-gray">
+            {items.length} {items.length === 1 ? 'gasto' : 'gastos'}
+            {items.some((i) => i.kind === 'fixed') ? ' · los fijos se cambian en la pestaña Fijos' : ''}
+          </li>
+        </ul>
+      )}
+    </li>
   );
 }
 

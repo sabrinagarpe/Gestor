@@ -66,7 +66,17 @@ export default function App() {
     {/* Al volver a bloquear, la app se oculta (display:none) pero conserva su estado */}
     <div className={`min-h-[100dvh] bg-ios-bg ${showPin ? 'hidden' : ''}`} aria-hidden={showPin}>
       <main className="pt-safe pb-tabbar mx-auto max-w-lg px-4">
-        {tab === 'summary' && <SummaryScreen month={month} onMonthChange={setMonth} onAdd={openNew} />}
+        {tab === 'summary' && (
+          <SummaryScreen
+            month={month}
+            onMonthChange={setMonth}
+            onAdd={openNew}
+            onEdit={(tx) => {
+              setEditingTx(tx);
+              setFormOpen(true);
+            }}
+          />
+        )}
         {tab === 'calendar' && <CalendarScreen month={month} onMonthChange={setMonth} />}
         {tab === 'history' && (
           <HistoryScreen
